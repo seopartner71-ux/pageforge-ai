@@ -99,8 +99,8 @@ export default function DashboardPage() {
         }),
       }
     );
-    if (!response.ok) {
-      const errData = await response.json().catch(() => ({}));
+    const errData = await response.json().catch(() => ({}));
+    if (!response.ok || errData.error) {
       throw new Error(errData.error || `Analysis failed (${response.status})`);
     }
   };

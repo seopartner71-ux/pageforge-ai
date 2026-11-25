@@ -1,10 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { checkSerperBalance, SerperBalanceError } from '../_shared/serperBalance.ts';
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
-};
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 
 type SiteType =
   | "СМИ"
@@ -137,6 +134,7 @@ Deno.serve(async (req) => {
         body: JSON.stringify({ q, gl: "ru", hl: "ru", location: city, num: depth }),
       });
       if (!resp.ok) {
+        await checkSerperBalance(resp);
         const t = await resp.text();
         console.error(`Serper error for "${q}":`, resp.status, t);
         continue;
@@ -193,6 +191,11 @@ Deno.serve(async (req) => {
       status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {
+    if (e instanceof SerperBalanceError) {
+      return new Response(JSON.stringify({ error: e.message, code: e.code }), {
+        status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
     console.error("check-intent error", e);
     return new Response(JSON.stringify({ error: e instanceof Error ? e.message : "Unknown error" }), {
       status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },

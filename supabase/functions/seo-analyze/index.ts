@@ -1,10 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { checkSerperBalance, SerperBalanceError } from '../_shared/serperBalance.ts';
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
-};
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 
 // ─── Russian + English stop-words ───
 const STOP_WORDS = new Set([
@@ -879,10 +876,16 @@ async function findCompetitors(keyword: string, apiKey: string, region?: string)
       headers: { "X-API-KEY": apiKey, "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    if (!res.ok) return [];
+    if (!res.ok) {
+      await checkSerperBalance(res);
+      return [];
+    }
     const data = await res.json();
     return (data.organic || []).map((r: any) => r.link).filter(Boolean).slice(0, 10);
-  } catch { return []; }
+  } catch (e) {
+    if (e instanceof SerperBalanceError) throw e;
+    return [];
+  }
 }
 
 // ─── Serper.dev extended SERP for cluster analysis ───
@@ -900,12 +903,17 @@ async function findClusterData(keyword: string, apiKey: string, region?: string)
       headers: { "X-API-KEY": apiKey, "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    if (!res.ok) return result;
+    if (!res.ok) {
+      await checkSerperBalance(res);
+      return result;
+    }
     const data = await res.json();
     result.competitors = (data.organic || []).map((r: any) => r.link).filter(Boolean).slice(0, 10);
     result.relatedSearches = (data.relatedSearches || []).map((r: any) => r.query).filter(Boolean).slice(0, 15);
     result.peopleAlsoAsk = (data.peopleAlsoAsk || []).map((r: any) => r.question).filter(Boolean).slice(0, 15);
-  } catch {}
+  } catch (e) {
+    if (e instanceof SerperBalanceError) throw e;
+  }
   return result;
 }
 
@@ -935,6 +943,7 @@ Deno.serve(async (req) => {
   const globalTimer = setTimeout(() => {
     console.error("GLOBAL TIMEOUT reached (90s)");
   }, GLOBAL_TIMEOUT);
+  let onProviderFailure: (() => Promise<void>) | undefined;
 
   try {
     const authHeader = req.headers.get("Authorization");
@@ -1045,6 +1054,11 @@ Deno.serve(async (req) => {
     const setStage = async (idx: number, status: "running" | "done" | "error", time?: string) => {
       stages[idx] = { ...stages[idx], status, time: time || stages[idx].time };
       await updateProgress(supabase, analysisId, stages);
+    };
+    onProviderFailure = async () => {
+      const running = stages.findIndex(stage => stage.status === 'running');
+      if (running >= 0) await setStage(running, 'error', 'Serper balance empty');
+      await supabase.from('analyses').update({ status: 'failed' }).eq('id', analysisId);
     };
 
     await supabase.from("analyses").update({ status: "running", progress: stages }).eq("id", analysisId);
@@ -1699,6 +1713,10 @@ Meta title: ${audit.metaTitle ? `"${audit.metaTitle}"` : "Нет"}, Meta desc: $
     return new Response(JSON.stringify({ success: true, data: finalResult }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
   } catch (e) {
     clearTimeout(globalTimer);
+    if (e instanceof SerperBalanceError) {
+      await onProviderFailure?.();
+      return new Response(JSON.stringify({ error: e.message, code: e.code }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
     console.error("seo-analyze error:", e);
     return new Response(JSON.stringify({ error: e instanceof Error ? e.message : "Unknown error" }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
   }

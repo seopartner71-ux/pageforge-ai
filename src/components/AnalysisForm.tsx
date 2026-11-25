@@ -63,6 +63,7 @@ export function AnalysisForm({ onStartAnalysis, loading, projects = [], onNewPro
   const [selectedProjectIdx, setSelectedProjectIdx] = useState(0);
   const [findingCompetitors, setFindingCompetitors] = useState(false);
   const [findSuccess, setFindSuccess] = useState(false);
+  const [serperBalanceEmpty, setSerperBalanceEmpty] = useState(false);
   const [region, setRegion] = useState('');
   const [regionSearch, setRegionSearch] = useState('');
   const [regionOpen, setRegionOpen] = useState(false);
@@ -117,6 +118,7 @@ export function AnalysisForm({ onStartAnalysis, loading, projects = [], onNewPro
     }
     setFindingCompetitors(true);
     setFindSuccess(false);
+    setSerperBalanceEmpty(false);
     try {
       const res = await fetch(
         `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/find-competitors`,
@@ -134,6 +136,18 @@ export function AnalysisForm({ onStartAnalysis, loading, projects = [], onNewPro
         throw new Error(err.error || `Error ${res.status}`);
       }
       const data = await res.json();
+      if (data.code === 'SERPER_INSUFFICIENT_CREDITS') {
+        setSerperBalanceEmpty(true);
+        toast({
+          title: isRu ? 'Поиск конкурентов недоступен' : 'Competitor search unavailable',
+          description: isRu
+            ? 'Баланс Serper.dev исчерпан. Администратору нужно пополнить его; конкурентов можно добавить вручную. Это не баланс кредитов вашего аккаунта.'
+            : 'The Serper.dev balance is empty. An administrator needs to top it up; you can add competitors manually. Your account credits are separate.',
+          variant: 'destructive',
+        });
+        return;
+      }
+      if (data.error) throw new Error(data.error);
       const found: string[] = (data.competitors || []).map((c: any) => c.url).slice(0, 10);
       if (found.length === 0) {
         toast({ title: isRu ? 'Конкуренты не найдены' : 'No competitors found', variant: 'destructive' });
@@ -349,6 +363,14 @@ export function AnalysisForm({ onStartAnalysis, loading, projects = [], onNewPro
         </button>
 
         <div className="text-center text-xs text-muted-foreground py-1">{tr.competitors.or}</div>
+
+        {serperBalanceEmpty && (
+          <p role="alert" className="text-sm text-destructive">
+            {isRu
+              ? 'Баланс Serper.dev исчерпан. Автопоиск недоступен до пополнения администратором. Добавьте конкурентов вручную; кредиты вашего аккаунта не связаны с балансом Serper.'
+              : 'The Serper.dev balance is empty. Automatic search is unavailable until an administrator tops it up. Add competitors manually; your account credits are separate.'}
+          </p>
+        )}
 
         <button
           onClick={handleAutoFind}

@@ -3,12 +3,9 @@
 // в первую очередь по Keyword Difficulty (KD) от DataForSEO Labs,
 // SERP-проверка через Serper.dev оставлена как fallback / уточнение.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { checkSerperBalance, SerperBalanceError } from '../_shared/serperBalance.ts';
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
-};
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -471,14 +468,17 @@ interface CompetitionResult {
   strongCount: number;
   urls: string[];
 }
-async function serperSearch(keyword: string, apiKey: string, region: string = "Россия"): Promise<CompetitionResult | null> {
+async function serperSearch(keyword: string, apiKey: string, region: string = "Россия", reportBalanceError = false): Promise<CompetitionResult | null> {
   try {
     const resp = await proxyFetch("https://google.serper.dev/search", {
       method: "POST",
       headers: { "X-API-KEY": apiKey, "Content-Type": "application/json" },
       body: JSON.stringify({ q: keyword, gl: regionGl(region), hl: regionHl(region), num: 10 }),
     });
-    if (!resp.ok) return null;
+    if (!resp.ok) {
+      if (reportBalanceError) await checkSerperBalance(resp);
+      return null;
+    }
     const data = await resp.json();
     const organic = (data?.organic || []) as Array<{ link?: string }>;
     const top10 = organic.slice(0, 10);
@@ -497,6 +497,7 @@ async function serperSearch(keyword: string, apiKey: string, region: string = "�
     else level = "hard";
     return { level, strongCount: strong, urls };
   } catch (e) {
+    if (e instanceof SerperBalanceError) throw e;
     console.warn("[blog-topics] serper failed", keyword, e);
     return null;
   }
@@ -725,7 +726,7 @@ Deno.serve(async (req) => {
           status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
-      const comp = await serperSearch(String(topic.keyword), apiKey, recheckRegion);
+      const comp = await serperSearch(String(topic.keyword), apiKey, recheckRegion, true);
       if (!comp) {
         return new Response(JSON.stringify({ error: "SERP не получен" }), {
           status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -761,6 +762,11 @@ Deno.serve(async (req) => {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {
+    if (e instanceof SerperBalanceError) {
+      return new Response(JSON.stringify({ error: e.message, code: e.code }), {
+        status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
     console.error("[blog-topics-worker] http err", e);
     return new Response(JSON.stringify({ error: "internal" }), {
       status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },

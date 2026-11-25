@@ -1,11 +1,8 @@
 // deploy: v9 - openrouter key from system_settings (key_name/key_value) + intl regions
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { checkSerperBalance, SerperBalanceError } from '../_shared/serperBalance.ts';
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
-};
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -1122,11 +1119,15 @@ async function fetchSerp(query: string, region: string, key: string): Promise<st
         num: 10,
       }),
     });
-    if (!resp.ok) return [];
+    if (!resp.ok) {
+      await checkSerperBalance(resp);
+      return [];
+    }
     const data = await resp.json();
     const organic = Array.isArray(data.organic) ? data.organic.slice(0, 10) : [];
     return organic.map((o: any) => normalizeUrl(String(o.link || ""))).filter(Boolean);
-  } catch {
+  } catch (e) {
+    if (e instanceof SerperBalanceError) throw e;
     return [];
   }
 }

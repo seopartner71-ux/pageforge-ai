@@ -1,10 +1,5 @@
-import { corsHeaders } from "https://esm.sh/@supabase/supabase-js@2.49.1/dist/module/lib/constants.js";
-
-const CORS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
-};
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { classifySerperError } from './providerError.ts';
 
 const BLOCKED_DOMAINS = [
   "facebook.com", "fb.com", "vk.com", "vkontakte.ru",
@@ -33,7 +28,7 @@ function extractDomain(url: string): string {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: CORS });
+    return new Response("ok", { headers: corsHeaders });
   }
 
   try {
@@ -41,7 +36,7 @@ Deno.serve(async (req) => {
     const serperKey = Deno.env.get("SERPER_API_KEY");
     if (!serperKey) {
       return new Response(JSON.stringify({ error: "SERPER_API_KEY not configured" }), {
-        status: 500, headers: { ...CORS, "Content-Type": "application/json" },
+        status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
@@ -62,7 +57,7 @@ Deno.serve(async (req) => {
 
     if (!searchQuery) {
       return new Response(JSON.stringify({ error: "No URL or query provided" }), {
-        status: 400, headers: { ...CORS, "Content-Type": "application/json" },
+        status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
@@ -86,8 +81,9 @@ Deno.serve(async (req) => {
 
     if (!serperRes.ok) {
       const errText = await serperRes.text();
-      return new Response(JSON.stringify({ error: `Serper error: ${errText}` }), {
-        status: 502, headers: { ...CORS, "Content-Type": "application/json" },
+      const failure = classifySerperError(serperRes.status, errText);
+      return new Response(JSON.stringify(failure.payload), {
+        status: failure.status, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
@@ -117,11 +113,11 @@ Deno.serve(async (req) => {
     }
 
     return new Response(JSON.stringify({ query: searchQuery, competitors }), {
-      headers: { ...CORS, "Content-Type": "application/json" },
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (err) {
-    return new Response(JSON.stringify({ error: err.message }), {
-      status: 500, headers: { ...CORS, "Content-Type": "application/json" },
+    return new Response(JSON.stringify({ error: err instanceof Error ? err.message : 'Competitor search failed' }), {
+      status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
 });

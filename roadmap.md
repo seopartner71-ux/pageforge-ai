@@ -1,2 +1,4 @@
 - [x] Перевести интерфейс GEO-аудита и админ-панели RU/EN.
 - [x] Проверить переключение языков на обеих страницах после входа.
+- [x] Handle empty Serper balance without a competitor-search 502 and preserve manual input.
+- [x] Inspect sibling search flows, run regression tests, and verify signed-in competitor search.
