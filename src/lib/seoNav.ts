@@ -1,5 +1,5 @@
 import {
-  Search, ShieldAlert, Target, Code2, Zap, Smartphone, Gauge,
+  Search, ShieldAlert, Target, Code2, Zap, Smartphone, Gauge, MapPin,
   Network, PenSquare, FileText, Brain,
   Sparkles, Radar, Mic,
   Link2,
@@ -20,6 +20,7 @@ export const SEO_SECTIONS: SeoSection[] = [
       { label: 'PageSpeed', path: '/pagespeed', icon: Zap },
       { label: 'Адаптивность', path: '/responsive', icon: Smartphone },
       { label: 'Яндекс Вебмастер', path: '/yandex-webmaster', icon: Gauge },
+      { label: 'Аудит карточки ЯБ', path: '/yandex-business-audit', icon: MapPin },
     ],
   },
   {

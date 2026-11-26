@@ -3,7 +3,7 @@ import { Card } from '@/components/ui/card';
 import { useNavigate } from 'react-router-dom';
 import {
   Search, Sparkles, Target, Code2, Link2, Zap, Smartphone, History as HistoryIcon,
-  Users, BarChart3, Network, PenSquare, FileText, ShieldCheck, Gauge,
+  Users, BarChart3, Network, PenSquare, FileText, ShieldCheck, Gauge, MapPin,
 } from 'lucide-react';
 
 type Tool = {
@@ -27,7 +27,7 @@ const GROUPS: Group[] = [
       { label: 'Ссылочный аудит', path: '/link-audit', icon: Link2, desc: 'Внутренние и внешние ссылки, анкоры' },
      { label: 'Ссылочный профиль', path: '/link-profile', icon: Link2, desc: 'Учёт размещённых ссылок: статус, бюджет, потери' },
       { label: 'Аудит перелинковки', path: '/internal-link-audit', icon: Network, desc: 'Сироты, вес страниц, анкоры, ТЗ на правки' },
-
+      { label: 'Аудит карточки ЯБ', path: '/yandex-business-audit', icon: MapPin, desc: 'Разбор скриншотов карточки Яндекс Бизнеса, вывод ИИ и отчёт Word' },
     ],
   },
   {

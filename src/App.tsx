@@ -40,6 +40,7 @@ const PageSpeedPage = lazy(() => import('./pages/PageSpeedPage.tsx'));
 const ResponsivePage = lazy(() => import('./pages/ResponsivePage.tsx'));
 const TechnicalAuditPage = lazy(() => import('./pages/TechnicalAuditPage.tsx'));
 const YandexWebmasterPage = lazy(() => import('./pages/YandexWebmasterPage.tsx'));
+const YandexBusinessAuditPage = lazy(() => import('./pages/YandexBusinessAuditPage.tsx'));
 const ToolsHubPage = lazy(() => import('./pages/ToolsHubPage.tsx'));
 const StaffHubPage = lazy(() => import('./pages/StaffHubPage.tsx'));
 const AiVisibilityPage = lazy(() => import('./pages/AiVisibilityPage.tsx'));
@@ -220,6 +221,7 @@ const App = () => (
                   <Route path="/responsive" element={<ResponsivePage />} />
                   <Route path="/technical-audit" element={<TechnicalAuditPage />} />
                   <Route path="/yandex-webmaster" element={<YandexWebmasterPage />} />
+                  <Route path="/yandex-business-audit" element={<YandexBusinessAuditPage />} />
                   <Route path="/ai-visibility" element={<AiVisibilityPage />} />
                   <Route path="/alice-visibility" element={<AliceVisibilityPage />} />
                   <Route path="/projects" element={<ProjectsPage />} />
