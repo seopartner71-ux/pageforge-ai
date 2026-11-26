@@ -5,7 +5,8 @@ import { PageSpeedBlock } from '@/components/PageSpeedBlock';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Zap, FileDown } from 'lucide-react';
+import { Zap, FileDown, Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { downloadPageSpeedReportDocx, type PageSpeedResults } from '@/lib/pagespeed/exportPageSpeedReport';
 
 export default function PageSpeedPage() {
@@ -13,6 +14,7 @@ export default function PageSpeedPage() {
   const [siteUrl, setSiteUrl] = useState<string | null>(null);
   const [results, setResults] = useState<PageSpeedResults>({});
   const [checkedAt, setCheckedAt] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -22,9 +24,23 @@ export default function PageSpeedPage() {
   };
 
   const hasResults = !!(results.mobile || results.desktop);
-  const handleExport = () => {
-    if (!siteUrl || !hasResults) return;
-    void downloadPageSpeedReportDocx({ url: siteUrl, results, checkedAt });
+  const hasBoth = !!(results.mobile && results.desktop);
+  const handleExport = async () => {
+    if (!siteUrl || !hasResults || exporting) return;
+    setExporting(true);
+    try {
+      await downloadPageSpeedReportDocx({ url: siteUrl, results, checkedAt });
+      toast.success(
+        hasBoth
+          ? 'Экспертный отчёт (Mobile + Desktop) сохранён в Word'
+          : 'Экспертный отчёт сохранён в Word (по доступной версии)',
+      );
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Не удалось сформировать отчёт';
+      toast.error(msg);
+    } finally {
+      setExporting(false);
+    }
   };
 
   return (
@@ -42,9 +58,9 @@ export default function PageSpeedPage() {
             </p>
           </div>
           {hasResults && (
-            <Button onClick={handleExport} variant="outline" size="sm" className="gap-2">
-              <FileDown className="w-4 h-4" />
-              Отчёт для клиента (Word)
+            <Button onClick={handleExport} disabled={exporting} variant="outline" size="sm" className="gap-2">
+              {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}
+              {hasBoth ? 'Экспертный отчёт Mobile + Desktop (Word)' : 'Экспертный отчёт (Word)'}
             </Button>
           )}
         </div>

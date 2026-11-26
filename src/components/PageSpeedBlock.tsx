@@ -5,41 +5,87 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Loader2, Smartphone, Monitor, Zap, ExternalLink, AlertTriangle, AlertCircle, Info, CheckCircle2, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import type {
+  AuditItem,
+  AuditResourceItem,
+  CruxData,
+  CruxMetric,
+  MetricValue,
+  PageSpeedMetrics,
+  PageSpeedResults,
+  Strategy,
+} from "@/lib/pagespeed/types";
 
 const PAGESPEED_API_KEY = "AIzaSyAMOvxAXLpg9HZLg_hisIevjRvannKU8Pc";
 
-type Strategy = "mobile" | "desktop";
+type Results = PageSpeedResults;
 
-type AuditItem = {
-  id: string;
-  title: string;
-  description: string;
-  displayValue?: string;
-  score: number | null;
-  scoreDisplayMode: string;
-  savingsMs?: number;
-  savingsBytes?: number;
-  severity: "critical" | "warning" | "info";
-};
-
-type PageSpeedMetrics = {
-  score: number;
-  lcp?: { display: string; numeric?: number };
-  tbt?: { display: string; numeric?: number };
-  cls?: { display: string; numeric?: number };
-  fcp?: { display: string; numeric?: number };
-  speedIndex?: { display: string; numeric?: number };
-  opportunities: AuditItem[];
-  diagnostics: AuditItem[];
-  failed: AuditItem[];
-};
-
-type Results = Partial<Record<Strategy, PageSpeedMetrics>>;
-
-function pickAudit(audits: any, key: string) {
+function pickAudit(audits: any, key: string): MetricValue | undefined {
   const a = audits?.[key];
   if (!a) return undefined;
-  return { display: a.displayValue ?? "-", numeric: a.numericValue };
+  return { display: a.displayValue ?? "-", numeric: a.numericValue, score: a.score };
+}
+
+function extractLcpElement(audits: any): string | undefined {
+  const items = audits?.["largest-contentful-paint-element"]?.details?.items;
+  if (!Array.isArray(items)) return undefined;
+  for (const item of items) {
+    const node = item?.node ?? item?.items?.[0]?.node;
+    if (node?.snippet || node?.nodeLabel) {
+      const label = String(node.nodeLabel ?? "").trim();
+      const snippet = String(node.snippet ?? "").trim();
+      return (snippet || label).slice(0, 180);
+    }
+  }
+  return undefined;
+}
+
+function pickCruxMetric(metrics: any, key: string): CruxMetric | undefined {
+  const m = metrics?.[key];
+  if (!m || m.percentile == null) return undefined;
+  return { percentile: Number(m.percentile), category: String(m.category ?? "") };
+}
+
+function extractCrux(data: any): CruxData | undefined {
+  const urlExp = data?.loadingExperience;
+  const origExp = data?.originLoadingExperience;
+  const useUrl = urlExp?.metrics && Object.keys(urlExp.metrics).length > 0;
+  const chosen = useUrl ? urlExp : origExp?.metrics && Object.keys(origExp.metrics).length > 0 ? origExp : null;
+  if (!chosen) return undefined;
+  const m = chosen.metrics;
+  return {
+    source: useUrl ? "url" : "origin",
+    overallCategory: chosen.overall_category,
+    lcp: pickCruxMetric(m, "LARGEST_CONTENTFUL_PAINT_MS"),
+    inp: pickCruxMetric(m, "INTERACTION_TO_NEXT_PAINT"),
+    cls: pickCruxMetric(m, "CUMULATIVE_LAYOUT_SHIFT_SCORE"),
+    fcp: pickCruxMetric(m, "FIRST_CONTENTFUL_PAINT_MS"),
+    ttfb: pickCruxMetric(m, "EXPERIMENTAL_TIME_TO_FIRST_BYTE"),
+  };
+}
+
+function extractTopItems(audit: any): AuditResourceItem[] | undefined {
+  const rawItems = audit?.details?.items;
+  if (!Array.isArray(rawItems) || rawItems.length === 0) return undefined;
+  const out: AuditResourceItem[] = [];
+  for (const it of rawItems.slice(0, 8)) {
+    const labelRaw =
+      it?.url ??
+      (typeof it?.entity === "string" ? it.entity : it?.entity?.text) ??
+      it?.source?.url ??
+      it?.node?.snippet ??
+      it?.node?.nodeLabel ??
+      it?.groupLabel ??
+      "";
+    const label = String(labelRaw).trim();
+    if (!label) continue;
+    const savingsMs = Number(it?.wastedMs ?? it?.blockingTime ?? it?.scripting ?? it?.total ?? 0) || undefined;
+    const savingsBytes = Number(it?.wastedBytes ?? it?.totalBytes ?? it?.transferSize ?? 0) || undefined;
+    const detail = it?.statistic ? `${it.statistic}: ${it.value ?? ""}` : undefined;
+    out.push({ label: label.slice(0, 160), detail, savingsMs, savingsBytes });
+    if (out.length >= 5) break;
+  }
+  return out.length ? out : undefined;
 }
 
 function classifyAudit(a: any): "critical" | "warning" | "info" {
@@ -56,21 +102,36 @@ function normalizeUrl(input: string): string {
   return u;
 }
 
-function extractAudits(lh: any): { opportunities: AuditItem[]; diagnostics: AuditItem[]; failed: AuditItem[] } {
+function extractAudits(lh: any): { opportunities: AuditItem[]; diagnostics: AuditItem[]; failed: AuditItem[]; passedAuditsCount: number } {
   const audits = lh?.audits ?? {};
   const categoryRefs: any[] = lh?.categories?.performance?.auditRefs ?? [];
 
   const opportunities: AuditItem[] = [];
   const diagnostics: AuditItem[] = [];
   const failed: AuditItem[] = [];
+  let passedAuditsCount = 0;
 
   for (const ref of categoryRefs) {
     const a = audits[ref.id];
     if (!a) continue;
     if (ref.group === "metrics" || (a.scoreDisplayMode === "informative" && ref.group === "hidden")) continue;
     if (a.scoreDisplayMode === "notApplicable" || a.scoreDisplayMode === "manual") continue;
-    if (a.score === 1) continue;
+    if (a.score === 1) {
+      passedAuditsCount += 1;
+      continue;
+    }
     if (a.scoreDisplayMode === "informative" && !a.displayValue && !a.description) continue;
+
+    const ms = a.metricSavings;
+    const metricSavings = ms
+      ? { LCP: ms.LCP, FCP: ms.FCP, TBT: ms.TBT, CLS: ms.CLS }
+      : undefined;
+
+    const rawItems: any[] = Array.isArray(a.details?.items) ? a.details.items : [];
+    const summedWastedBytes = rawItems.reduce((acc, row) => acc + (Number(row?.wastedBytes ?? 0) || 0), 0);
+    const savingsBytes = Number(a.details?.overallSavingsBytes ?? 0) || (summedWastedBytes > 0 ? summedWastedBytes : undefined);
+    const maxMetricMs = Math.max(Number(ms?.LCP ?? 0), Number(ms?.TBT ?? 0), Number(ms?.FCP ?? 0));
+    const savingsMs = Number(a.details?.overallSavingsMs ?? 0) || (maxMetricMs > 0 ? maxMetricMs : undefined);
 
     const item: AuditItem = {
       id: ref.id,
@@ -79,8 +140,10 @@ function extractAudits(lh: any): { opportunities: AuditItem[]; diagnostics: Audi
       displayValue: a.displayValue,
       score: a.score,
       scoreDisplayMode: a.scoreDisplayMode,
-      savingsMs: a.details?.overallSavingsMs,
-      savingsBytes: a.details?.overallSavingsBytes,
+      savingsMs,
+      savingsBytes,
+      metricSavings,
+      topItems: extractTopItems(a),
       severity: classifyAudit(a),
     };
 
@@ -99,7 +162,7 @@ function extractAudits(lh: any): { opportunities: AuditItem[]; diagnostics: Audi
   diagnostics.sort(cmp);
   failed.sort(cmp);
 
-  return { opportunities, diagnostics, failed };
+  return { opportunities, diagnostics, failed, passedAuditsCount };
 }
 
 async function fetchPageSpeed(url: string, strategy: Strategy): Promise<PageSpeedMetrics> {
@@ -113,31 +176,42 @@ async function fetchPageSpeed(url: string, strategy: Strategy): Promise<PageSpee
   }
   const data = await res.json();
   const lh = data.lighthouseResult;
-  const score = Math.round((lh?.categories?.performance?.score ?? 0) * 100);
+  const rawScore = lh?.categories?.performance?.score;
+  const score = rawScore == null ? null : Math.round(rawScore * 100);
   const audits = lh?.audits ?? {};
   const grouped = extractAudits(lh);
   return {
     score,
+    finalUrl: lh?.finalDisplayedUrl ?? lh?.finalUrl,
+    lighthouseVersion: lh?.lighthouseVersion,
     lcp: pickAudit(audits, "largest-contentful-paint"),
     tbt: pickAudit(audits, "total-blocking-time"),
     cls: pickAudit(audits, "cumulative-layout-shift"),
     fcp: pickAudit(audits, "first-contentful-paint"),
     speedIndex: pickAudit(audits, "speed-index"),
+    ttfb: pickAudit(audits, "server-response-time"),
+    tti: pickAudit(audits, "interactive"),
+    totalByteWeight: pickAudit(audits, "total-byte-weight"),
+    domSize: pickAudit(audits, "dom-size"),
+    lcpElement: extractLcpElement(audits),
+    crux: extractCrux(data),
     ...grouped,
   };
 }
 
-function scoreColor(score: number) {
+function scoreColor(score: number | null) {
+  if (score == null) return { text: "text-muted-foreground", stroke: "stroke-muted-foreground" };
   if (score >= 90) return { text: "text-emerald-400", stroke: "stroke-emerald-400" };
   if (score >= 50) return { text: "text-yellow-400", stroke: "stroke-yellow-400" };
   return { text: "text-red-400", stroke: "stroke-red-400" };
 }
 
-function ScoreCircle({ score }: { score: number }) {
+function ScoreCircle({ score }: { score: number | null }) {
   const c = scoreColor(score);
   const radius = 52;
   const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (score / 100) * circumference;
+  const pct = score ?? 0;
+  const offset = circumference - (pct / 100) * circumference;
   return (
     <div className="relative h-32 w-32 shrink-0">
       <svg className="h-full w-full -rotate-90" viewBox="0 0 120 120">
@@ -155,8 +229,8 @@ function ScoreCircle({ score }: { score: number }) {
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <div className={cn("text-3xl font-bold tabular-nums", c.text)}>{score}</div>
-        <div className="text-[10px] uppercase tracking-wider text-muted-foreground">из 100</div>
+        <div className={cn("text-3xl font-bold tabular-nums", c.text)}>{score ?? "—"}</div>
+        <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{score == null ? "н/д" : "из 100"}</div>
       </div>
     </div>
   );
@@ -352,7 +426,7 @@ function ResultPanel({ data }: { data: PageSpeedMetrics }) {
   );
 }
 
-const CACHE_PREFIX = "pagespeed_cache_v1:";
+const CACHE_PREFIX = "pagespeed_cache_v2:";
 
 type CachedResults = { results: Results; checkedAt: string };
 

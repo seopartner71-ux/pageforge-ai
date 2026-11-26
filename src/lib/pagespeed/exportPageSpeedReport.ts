@@ -3,7 +3,6 @@ import {
   Packer,
   Paragraph,
   TextRun,
-  HeadingLevel,
   AlignmentType,
   Table,
   TableRow,
@@ -12,549 +11,688 @@ import {
   BorderStyle,
   ShadingType,
   PageBreak,
+  Header,
+  Footer,
+  PageNumber,
+  LevelFormat,
+  VerticalAlign,
 } from "docx";
 import { saveAs } from "file-saver";
+import {
+  analyzePageSpeed,
+  formatBytesRu,
+  formatMsRu,
+  statusLabelRu,
+} from "./analyzePageSpeed";
+import {
+  allBorders,
+  C,
+  calloutBox,
+  dataCell,
+  FONT,
+  noBorder,
+  PAGE_W,
+  priorityColors,
+  pText,
+  scaleWidths,
+  scoreColors,
+  sectionHeading,
+  statusColors,
+  subHeading,
+} from "./docxPrimitives";
+import type {
+  CruxData,
+  CruxMetric,
+  MergedIssue,
+  PageSpeedResults,
+  UnifiedPageSpeedAnalysis,
+} from "./types";
 
-type Strategy = "mobile" | "desktop";
+export type { PageSpeedMetrics, PageSpeedResults } from "./types";
 
-type AuditItem = {
-  id: string;
-  title: string;
-  description: string;
-  displayValue?: string;
-  score: number | null;
-  scoreDisplayMode: string;
-  savingsMs?: number;
-  savingsBytes?: number;
-  severity: "critical" | "warning" | "info";
-};
-
-export type PageSpeedMetrics = {
-  score: number;
-  lcp?: { display: string; numeric?: number };
-  tbt?: { display: string; numeric?: number };
-  cls?: { display: string; numeric?: number };
-  fcp?: { display: string; numeric?: number };
-  speedIndex?: { display: string; numeric?: number };
-  opportunities: AuditItem[];
-  diagnostics: AuditItem[];
-  failed: AuditItem[];
-};
-
-export type PageSpeedResults = Partial<Record<Strategy, PageSpeedMetrics>>;
-
-function esc(s: string): string {
-  return String(s ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-function scoreColor(score: number): string {
-  if (score >= 90) return "#10b981";
-  if (score >= 50) return "#f59e0b";
-  return "#ef4444";
-}
-
-function scoreLabel(score: number): string {
-  if (score >= 90) return "Хорошо";
-  if (score >= 50) return "Требует улучшений";
-  return "Плохо";
-}
-
-function sevColor(s: AuditItem["severity"]): string {
-  if (s === "critical") return "#ef4444";
-  if (s === "warning") return "#f59e0b";
-  return "#3b82f6";
-}
-
-function sevLabel(s: AuditItem["severity"]): string {
-  if (s === "critical") return "Критично";
-  if (s === "warning") return "Предупреждение";
-  return "Инфо";
-}
-
-function cleanDescription(md: string): string {
-  if (!md) return "";
-  return md
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)\.?/g, "$1")
-    .trim();
-}
-
-function renderScoreCircle(score: number): string {
-  const color = scoreColor(score);
-  const radius = 54;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (score / 100) * circumference;
-  return `
-    <div class="score-wrap">
-      <svg viewBox="0 0 128 128" width="128" height="128">
-        <circle cx="64" cy="64" r="${radius}" stroke="#e5e7eb" stroke-width="10" fill="none"/>
-        <circle cx="64" cy="64" r="${radius}"
-          stroke="${color}" stroke-width="10" fill="none"
-          stroke-linecap="round" stroke-dasharray="${circumference}"
-          stroke-dashoffset="${offset}"
-          transform="rotate(-90 64 64)"/>
-      </svg>
-      <div class="score-num" style="color:${color}">${score}</div>
-    </div>
-  `;
-}
-
-function renderMetric(label: string, value?: { display: string }, hint?: string): string {
-  return `
-    <div class="metric">
-      <div class="metric-label">${esc(label)}</div>
-      <div class="metric-value">${esc(value?.display ?? "-")}</div>
-      ${hint ? `<div class="metric-hint">${esc(hint)}</div>` : ""}
-    </div>
-  `;
-}
-
-function renderAuditGroup(title: string, items: AuditItem[]): string {
-  if (!items.length) return "";
-  return `
-    <div class="group">
-      <h3>${esc(title)} <span class="muted">· ${items.length}</span></h3>
-      <div class="audits">
-        ${items
-          .map((it) => {
-            const color = sevColor(it.severity);
-            const text = cleanDescription(it.description);
-            return `
-              <div class="audit" style="border-left-color:${color}">
-                <div class="audit-head">
-                  <span class="sev" style="background:${color}1a;color:${color}">${esc(sevLabel(it.severity))}</span>
-                  <span class="audit-title">${esc(it.title)}</span>
-                  ${it.displayValue ? `<span class="audit-value">${esc(it.displayValue)}</span>` : ""}
-                  ${it.savingsMs && it.savingsMs > 0 ? `<span class="audit-saving">экономия ~${Math.round(it.savingsMs)} мс</span>` : ""}
-                </div>
-                ${text ? `<div class="audit-desc">${esc(text)}</div>` : ""}
-              </div>
-            `;
-          })
-          .join("")}
-      </div>
-    </div>
-  `;
-}
-
-function renderStrategy(label: string, data: PageSpeedMetrics): string {
-  const top3 = [...data.opportunities, ...data.diagnostics, ...data.failed]
-    .map((it) => ({ it, w: (it.savingsMs ?? 0) + ({ critical: 3, warning: 2, info: 1 }[it.severity]) * 50 }))
-    .filter((x) => x.w > 0)
-    .sort((a, b) => b.w - a.w)
-    .slice(0, 3)
-    .map((x) => x.it);
-
-  return `
-    <section class="strategy">
-      <div class="strategy-head">
-        <h2>${esc(label)}</h2>
-        <span class="badge" style="background:${scoreColor(data.score)}1a;color:${scoreColor(data.score)}">${esc(scoreLabel(data.score))}</span>
-      </div>
-
-      <div class="score-card">
-        ${renderScoreCircle(data.score)}
-        <div>
-          <div class="score-title">Performance Score</div>
-          <div class="score-sub">Общая оценка скорости по данным Google Lighthouse. Шкала 0–100: 90+ - хорошо, 50–89 - средне, ниже 50 - плохо.</div>
-        </div>
-      </div>
-
-      <div class="metrics-grid">
-        ${renderMetric("LCP", data.lcp, "Largest Contentful Paint")}
-        ${renderMetric("TBT", data.tbt, "Total Blocking Time")}
-        ${renderMetric("CLS", data.cls, "Cumulative Layout Shift")}
-        ${renderMetric("FCP", data.fcp, "First Contentful Paint")}
-        ${renderMetric("Speed Index", data.speedIndex, "Скорость отображения")}
-      </div>
-
-      ${
-        top3.length
-          ? `
-        <div class="top3">
-          <h3>Топ-3 приоритета</h3>
-          <div class="top3-grid">
-            ${top3
-              .map(
-                (it, i) => `
-              <div class="top3-card" style="border-color:${sevColor(it.severity)}40">
-                <div class="top3-num" style="background:${sevColor(it.severity)}">${i + 1}</div>
-                <div class="top3-title">${esc(it.title)}</div>
-                ${it.savingsMs && it.savingsMs > 0 ? `<div class="top3-sub">экономия ~${Math.round(it.savingsMs)} мс</div>` : it.displayValue ? `<div class="top3-sub">${esc(it.displayValue)}</div>` : ""}
-              </div>
-            `,
-              )
-              .join("")}
-          </div>
-        </div>
-      `
-          : ""
-      }
-
-      ${renderAuditGroup("Возможности ускорения", data.opportunities)}
-      ${renderAuditGroup("Диагностика", data.diagnostics)}
-      ${renderAuditGroup("Прочие найденные проблемы", data.failed)}
-    </section>
-  `;
-}
-
-export function openPageSpeedReportPrint(opts: {
-  url: string;
-  results: PageSpeedResults;
-  checkedAt?: string | null;
-}): void {
-  const { url, results, checkedAt } = opts;
-  const date = checkedAt ? new Date(checkedAt) : new Date();
-  const dateStr = date.toLocaleString("ru-RU", {
+function formatDateRu(d: Date): string {
+  return d.toLocaleString("ru-RU", {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
   });
-
-  const html = `<!DOCTYPE html>
-<html lang="ru">
-<head>
-<meta charset="utf-8" />
-<title>PageSpeed отчёт - ${esc(url)}</title>
-<style>
-  * { box-sizing: border-box; }
-  body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
-    color: #111827;
-    background: #f9fafb;
-    margin: 0;
-    padding: 32px;
-    font-size: 13px;
-    line-height: 1.5;
-  }
-  .container { max-width: 880px; margin: 0 auto; }
-  header.cover {
-    background: linear-gradient(135deg, #0f172a, #1e3a8a);
-    color: #fff;
-    padding: 36px 32px;
-    border-radius: 14px;
-    margin-bottom: 28px;
-  }
-  header.cover .brand {
-    font-size: 11px;
-    letter-spacing: 2px;
-    text-transform: uppercase;
-    opacity: .7;
-  }
-  header.cover h1 { font-size: 26px; margin: 8px 0 6px; font-weight: 700; }
-  header.cover .url { font-size: 14px; opacity: .85; word-break: break-all; }
-  header.cover .date { margin-top: 16px; font-size: 12px; opacity: .7; }
-
-  section.strategy {
-    background: #fff;
-    border: 1px solid #e5e7eb;
-    border-radius: 14px;
-    padding: 24px;
-    margin-bottom: 24px;
-    page-break-inside: avoid;
-  }
-  .strategy-head {
-    display: flex; align-items: center; justify-content: space-between;
-    border-bottom: 1px solid #e5e7eb; padding-bottom: 14px; margin-bottom: 18px;
-  }
-  .strategy-head h2 { font-size: 18px; margin: 0; }
-  .badge { padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; }
-
-  .score-card {
-    display: flex; align-items: center; gap: 22px;
-    background: #f9fafb;
-    border: 1px solid #e5e7eb;
-    border-radius: 12px;
-    padding: 18px;
-    margin-bottom: 18px;
-  }
-  .score-wrap { position: relative; width: 128px; height: 128px; flex-shrink: 0; }
-  .score-num {
-    position: absolute; inset: 0;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 34px; font-weight: 700;
-  }
-  .score-title { font-size: 14px; font-weight: 600; }
-  .score-sub { color: #6b7280; font-size: 12px; margin-top: 4px; }
-
-  .metrics-grid {
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    gap: 10px;
-    margin-bottom: 22px;
-  }
-  .metric { border: 1px solid #e5e7eb; border-radius: 10px; padding: 10px 12px; background: #fff; }
-  .metric-label { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: #6b7280; }
-  .metric-value { font-size: 17px; font-weight: 600; margin-top: 2px; }
-  .metric-hint { font-size: 10px; color: #9ca3af; margin-top: 2px; }
-
-  .top3 { margin-bottom: 22px; }
-  .top3 h3 { font-size: 14px; margin: 0 0 10px; }
-  .top3-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-  .top3-card { border: 1px solid; border-radius: 10px; padding: 12px; background: #fff; position: relative; }
-  .top3-num {
-    width: 22px; height: 22px; border-radius: 50%; color: #fff;
-    font-size: 12px; font-weight: 700;
-    display: flex; align-items: center; justify-content: center;
-    margin-bottom: 8px;
-  }
-  .top3-title { font-size: 12px; font-weight: 600; line-height: 1.35; }
-  .top3-sub { font-size: 11px; color: #6b7280; margin-top: 6px; }
-
-  .group { margin-top: 18px; }
-  .group h3 { font-size: 13px; margin: 0 0 8px; }
-  .muted { color: #9ca3af; font-weight: 400; }
-  .audits { display: flex; flex-direction: column; gap: 8px; }
-  .audit {
-    border: 1px solid #e5e7eb;
-    border-left: 3px solid;
-    border-radius: 8px;
-    padding: 10px 12px;
-    background: #fff;
-    page-break-inside: avoid;
-  }
-  .audit-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .sev { font-size: 10px; padding: 2px 6px; border-radius: 4px; font-weight: 600; text-transform: uppercase; letter-spacing: .5px; }
-  .audit-title { font-size: 12.5px; font-weight: 600; flex: 1; min-width: 200px; }
-  .audit-value, .audit-saving {
-    font-size: 10.5px; background: #f3f4f6; color: #4b5563;
-    padding: 2px 6px; border-radius: 4px; font-variant-numeric: tabular-nums;
-  }
-  .audit-desc { font-size: 11.5px; color: #4b5563; margin-top: 6px; line-height: 1.5; }
-
-  footer.foot {
-    text-align: center; color: #9ca3af; font-size: 11px;
-    margin-top: 24px;
-  }
-
-  @media print {
-    body { background: #fff; padding: 0; }
-    .container { max-width: none; }
-    header.cover { border-radius: 0; margin-bottom: 18px; }
-    section.strategy { border-radius: 0; box-shadow: none; }
-    .no-print { display: none !important; }
-  }
-
-  .actions {
-    position: sticky; top: 0; z-index: 10;
-    background: rgba(255,255,255,.95); backdrop-filter: blur(6px);
-    padding: 10px 0; margin-bottom: 16px;
-    display: flex; gap: 8px; justify-content: flex-end;
-  }
-  .btn {
-    border: none; background: #2563eb; color: #fff;
-    padding: 8px 16px; border-radius: 8px; font-size: 13px; font-weight: 500;
-    cursor: pointer;
-  }
-  .btn.secondary { background: #e5e7eb; color: #111827; }
-</style>
-</head>
-<body>
-  <div class="container">
-    <div class="actions no-print">
-      <button class="btn secondary" onclick="window.close()">Закрыть</button>
-      <button class="btn" onclick="window.print()">Скачать PDF</button>
-    </div>
-
-    <header class="cover">
-      <div class="brand">PageSpeed Insights · отчёт</div>
-      <h1>Аудит скорости загрузки</h1>
-      <div class="url">${esc(url)}</div>
-      <div class="date">Дата проверки: ${esc(dateStr)}</div>
-    </header>
-
-    ${results.mobile ? renderStrategy("Мобильная версия", results.mobile) : ""}
-    ${results.desktop ? renderStrategy("Десктоп версия", results.desktop) : ""}
-
-    <footer class="foot">
-      Отчёт сгенерирован на основе данных Google PageSpeed Insights · Lighthouse
-    </footer>
-  </div>
-  <script>
-    window.addEventListener('load', function () {
-      setTimeout(function () { window.print(); }, 400);
-    });
-  </script>
-</body>
-</html>`;
-
-  const w = window.open("", "_blank");
-  if (!w) {
-    alert("Разрешите всплывающие окна, чтобы сформировать отчёт");
-    return;
-  }
-  w.document.open();
-  w.document.write(html);
-  w.document.close();
 }
 
-// ============= DOCX export =============
-
-const BORDER = { style: BorderStyle.SINGLE, size: 4, color: "D1D5DB" };
-const CELL_BORDERS = { top: BORDER, bottom: BORDER, left: BORDER, right: BORDER };
-
-function p(text: string, opts: { bold?: boolean; size?: number; color?: string; align?: (typeof AlignmentType)[keyof typeof AlignmentType] } = {}) {
+function bullet(text: string): Paragraph {
   return new Paragraph({
-    alignment: opts.align,
-    children: [
-      new TextRun({
-        text,
-        bold: opts.bold,
-        size: opts.size ?? 22,
-        color: opts.color,
-        font: "Calibri",
+    numbering: { reference: "ps-bullets", level: 0 },
+    spacing: { after: 55, line: 250 },
+    children: [new TextRun({ text, size: 19, color: C.text, font: FONT })],
+  });
+}
+
+function formatCruxVal(m: CruxMetric | undefined, kind: "ms" | "cls"): string {
+  if (!m) return "—";
+  if (kind === "cls") return (m.percentile / 100).toFixed(2).replace(".", ",");
+  return m.percentile >= 1000
+    ? `${(m.percentile / 1000).toFixed(2).replace(".", ",")} с`
+    : `${m.percentile} мс`;
+}
+
+function cruxCatRu(cat?: string): { label: string; color: string; bg: string } {
+  if (cat === "FAST") return { label: "Хорошо", color: C.goodText, bg: C.goodBg };
+  if (cat === "AVERAGE") return { label: "Нужны правки", color: C.warnText, bg: C.warnBg };
+  if (cat === "SLOW") return { label: "Плохо", color: C.poorText, bg: C.poorBg };
+  return { label: "Нет данных", color: C.muted, bg: C.zebraBg };
+}
+
+function formatSavingsLabel(ms: number, bytes: number): string {
+  const parts: string[] = [];
+  if (ms > 0) parts.push(`~${formatMsRu(ms)}`);
+  if (bytes > 0) parts.push(formatBytesRu(bytes));
+  return parts.length ? parts.join(" · ") : "Качественный эффект";
+}
+
+function buildCover(a: UnifiedPageSpeedAnalysis): (Paragraph | Table)[] {
+  const dateStr = formatDateRu(a.checkedAt);
+  const mSc = scoreColors(a.mobileScore);
+  const dSc = scoreColors(a.desktopScore);
+  const overallClr = statusColors(a.overallStatus);
+  const halfW = scaleWidths([1, 1]);
+
+  const banner = new Table({
+    width: { size: PAGE_W, type: WidthType.DXA },
+    columnWidths: [PAGE_W],
+    rows: [
+      new TableRow({
+        children: [
+          new TableCell({
+            width: { size: PAGE_W, type: WidthType.DXA },
+            shading: { fill: C.navy, type: ShadingType.CLEAR, color: "auto" },
+            margins: { top: 360, bottom: 360, left: 320, right: 320 },
+            borders: { top: noBorder, bottom: { style: BorderStyle.SINGLE, size: 18, color: C.accent }, left: noBorder, right: noBorder },
+            children: [
+              new Paragraph({
+                spacing: { after: 120 },
+                children: [new TextRun({ text: "SEO-АУДИТ  ·  ЭКСПЕРТНЫЙ ТЕХНИЧЕСКИЙ ОТЧЁТ", size: 18, bold: true, color: "93C5FD", font: FONT })],
+              }),
+              new Paragraph({
+                spacing: { after: 100 },
+                children: [new TextRun({ text: "Аудит скорости загрузки и Core Web Vitals", size: 44, bold: true, color: "FFFFFF", font: FONT })],
+              }),
+              new Paragraph({
+                spacing: { after: 180 },
+                children: [new TextRun({ text: "Объединённое исследование мобильной и десктопной версий (Mobile + Desktop)", size: 22, color: "CBD5E1", font: FONT })],
+              }),
+              new Paragraph({
+                spacing: { after: 40 },
+                children: [
+                  new TextRun({ text: "Проверяемый URL: ", size: 19, color: "94A3B8", font: FONT }),
+                  new TextRun({ text: a.url, size: 20, bold: true, color: "FFFFFF", font: FONT }),
+                ],
+              }),
+              new Paragraph({
+                spacing: { after: 0 },
+                children: [
+                  new TextRun({
+                    text: `Дата проверки: ${dateStr}${a.lighthouseVersion ? `  ·  Google Lighthouse v${a.lighthouseVersion}` : "  ·  Google PageSpeed Insights"}`,
+                    size: 18,
+                    color: "94A3B8",
+                    font: FONT,
+                  }),
+                ],
+              }),
+            ],
+          }),
+        ],
       }),
     ],
   });
-}
 
-function heading(text: string, level: (typeof HeadingLevel)[keyof typeof HeadingLevel]) {
-  return new Paragraph({
-    heading: level,
-    spacing: { before: 240, after: 120 },
-    children: [new TextRun({ text, bold: true, font: "Calibri" })],
-  });
-}
-
-function cell(text: string, opts: { bold?: boolean; bg?: string; width?: number; color?: string } = {}) {
-  return new TableCell({
-    borders: CELL_BORDERS,
-    width: opts.width ? { size: opts.width, type: WidthType.DXA } : undefined,
-    shading: opts.bg ? { fill: opts.bg, type: ShadingType.CLEAR, color: "auto" } : undefined,
-    margins: { top: 80, bottom: 80, left: 120, right: 120 },
-    children: [
-      new Paragraph({
-        children: [new TextRun({ text, bold: opts.bold, color: opts.color, font: "Calibri", size: 20 })],
-      }),
-    ],
-  });
-}
-
-function scoreHex(score: number) {
-  if (score >= 90) return "10B981";
-  if (score >= 50) return "F59E0B";
-  return "EF4444";
-}
-
-function sevHex(s: AuditItem["severity"]) {
-  if (s === "critical") return "EF4444";
-  if (s === "warning") return "F59E0B";
-  return "3B82F6";
-}
-
-function strategyBlock(label: string, data: PageSpeedMetrics): Paragraph[] | (Paragraph | Table)[] {
-  const blocks: (Paragraph | Table)[] = [];
-
-  blocks.push(heading(label, HeadingLevel.HEADING_1));
-
-  // Score row
-  blocks.push(
-    new Paragraph({
-      spacing: { after: 120 },
+  const scoreCell = (deviceLabel: string, roleHint: string, score: number | null, cwvPass: boolean | null, clr: { text: string; bg: string; label: string }, width: number) =>
+    new TableCell({
+      width: { size: width, type: WidthType.DXA },
+      shading: { fill: clr.bg, type: ShadingType.CLEAR, color: "auto" },
+      margins: { top: 180, bottom: 180, left: 200, right: 200 },
+      borders: allBorders,
       children: [
-        new TextRun({ text: "Performance Score: ", bold: true, font: "Calibri", size: 24 }),
-        new TextRun({ text: String(data.score), bold: true, color: scoreHex(data.score), font: "Calibri", size: 36 }),
-        new TextRun({ text: "  / 100  ·  " + scoreLabel(data.score), color: "6B7280", font: "Calibri", size: 20 }),
+        new Paragraph({
+          spacing: { after: 40 },
+          children: [new TextRun({ text: deviceLabel, bold: true, size: 20, color: C.navy, font: FONT })],
+        }),
+        new Paragraph({
+          spacing: { after: 80 },
+          children: [new TextRun({ text: roleHint, size: 17, color: C.muted, font: FONT })],
+        }),
+        new Paragraph({
+          spacing: { after: 60 },
+          children: [
+            new TextRun({ text: score != null ? String(score) : "—", bold: true, size: 52, color: clr.text, font: FONT }),
+            new TextRun({ text: score != null ? " / 100" : "", size: 22, color: C.muted, font: FONT }),
+          ],
+        }),
+        new Paragraph({
+          spacing: { after: 0 },
+          children: [
+            new TextRun({ text: `Оценка: ${clr.label}`, bold: true, size: 18, color: clr.text, font: FONT }),
+            new TextRun({
+              text: cwvPass == null ? "" : cwvPass ? "  ·  CWV пройдены" : "  ·  CWV не пройдены",
+              size: 18,
+              color: C.text,
+              font: FONT,
+            }),
+          ],
+        }),
+      ],
+    });
+
+  const scoreBoard = new Table({
+    width: { size: PAGE_W, type: WidthType.DXA },
+    columnWidths: halfW,
+    rows: [
+      new TableRow({
+        children: [
+          scoreCell("МОБИЛЬНАЯ ВЕРСИЯ (MOBILE)", "Приоритет Mobile-First Indexing Google", a.mobileScore, a.cwvPassedMobile, mSc, halfW[0] ?? 5053),
+          scoreCell("ДЕСКТОПНАЯ ВЕРСИЯ (DESKTOP)", "Стационарные ПК и широкополосная сеть", a.desktopScore, a.cwvPassedDesktop, dSc, halfW[1] ?? 5053),
+        ],
+      }),
+    ],
+  });
+
+  const tocItems = [
+    "1. Резюме для руководителя и SEO-оценка",
+    "2. Сводная матрица метрик (Mobile vs Desktop) и полевые данные CrUX",
+    "3. Приоритизированный план внедрения (Roadmap P1 → P2 → P3)",
+    "4. Детальный технический разбор и ТЗ для разработки",
+    "5. Целевые KPI и протокол проверки внедрения",
+  ];
+
+  return [
+    banner,
+    new Paragraph({ spacing: { after: 220 }, children: [] }),
+    scoreBoard,
+    new Paragraph({ spacing: { after: 200 }, children: [] }),
+    calloutBox(
+      `Итоговый вердикт: ${a.overallGrade}`,
+      [a.executiveSummary[0] ?? "Аудит выполнен.", `Выявлено уникальных задач оптимизации: ${a.issues.length} (критических P1: ${a.p1Issues.length}, общих для Mobile и Desktop: ${a.bothDevicesIssuesCount}).`],
+      overallClr.text,
+      overallClr.bg,
+    ),
+    new Paragraph({ spacing: { after: 220 }, children: [] }),
+    pText("Содержание отчёта", { bold: true, size: 22, color: C.navy, after: 80 }),
+    ...tocItems.map((item) => pText(item, { size: 19, color: C.muted, after: 55 })),
+    new Paragraph({ children: [new PageBreak()] }),
+  ];
+}
+
+function buildExecutiveSection(a: UnifiedPageSpeedAnalysis): (Paragraph | Table)[] {
+  const blocks: (Paragraph | Table)[] = [];
+  for (const para of a.executiveSummary) blocks.push(pText(para, { size: 20, after: 100 }));
+
+  if (a.mobileDesktopGapNote) {
+    blocks.push(calloutBox("Анализ разрыва между Mobile и Desktop", [a.mobileDesktopGapNote], C.warnText, C.warnBg));
+    blocks.push(new Paragraph({ spacing: { after: 140 }, children: [] }));
+  }
+
+  const kpiW = scaleWidths([1, 1, 1, 1]);
+  const kpiCard = (label: string, val: string, sub: string, color: string, width: number) =>
+    new TableCell({
+      width: { size: width, type: WidthType.DXA },
+      shading: { fill: C.zebraBg, type: ShadingType.CLEAR, color: "auto" },
+      borders: allBorders,
+      margins: { top: 100, bottom: 100, left: 110, right: 110 },
+      verticalAlign: VerticalAlign.CENTER,
+      children: [
+        new Paragraph({ spacing: { after: 40 }, children: [new TextRun({ text: label, size: 16, color: C.muted, bold: true, font: FONT })] }),
+        new Paragraph({ spacing: { after: 30 }, children: [new TextRun({ text: val, size: 28, color, bold: true, font: FONT })] }),
+        new Paragraph({ spacing: { after: 0 }, children: [new TextRun({ text: sub, size: 16, color: C.muted, font: FONT })] }),
+      ],
+    });
+
+  const bestMs = Math.max(a.totalSavingsMsMobile, a.totalSavingsMsDesktop);
+  const savingsHeadline =
+    bestMs > 0 ? `~${formatMsRu(bestMs)}` : a.totalSavingsBytesMax > 0 ? formatBytesRu(a.totalSavingsBytesMax) : "—";
+  const savingsSub =
+    bestMs > 0 && a.totalSavingsBytesMax > 0
+      ? `трафик: ${formatBytesRu(a.totalSavingsBytesMax)}`
+      : a.totalSavingsBytesMax > 0
+        ? "экономия трафика"
+        : bestMs > 0
+          ? "ускорение рендера"
+          : "качественный эффект";
+  blocks.push(
+    new Table({
+      width: { size: PAGE_W, type: WidthType.DXA },
+      columnWidths: kpiW,
+      rows: [
+        new TableRow({
+          children: [
+            kpiCard("MOBILE SCORE", a.mobileScore != null ? `${a.mobileScore}/100` : "—", scoreColors(a.mobileScore).label, scoreColors(a.mobileScore).text, kpiW[0] ?? 2526),
+            kpiCard("DESKTOP SCORE", a.desktopScore != null ? `${a.desktopScore}/100` : "—", scoreColors(a.desktopScore).label, scoreColors(a.desktopScore).text, kpiW[1] ?? 2526),
+            kpiCard("УНИКАЛЬНЫХ ЗАДАЧ", String(a.issues.length), `P1: ${a.p1Issues.length} · общих: ${a.bothDevicesIssuesCount}`, a.p1Issues.length > 0 ? C.poorText : C.primary, kpiW[2] ?? 2526),
+            kpiCard("ПОТЕНЦИАЛ УСКОРЕНИЯ", savingsHeadline, savingsSub, C.accent, kpiW[3] ?? 2526),
+          ],
+        }),
       ],
     }),
   );
+  return blocks;
+}
 
-  // Metrics table
-  const metrics: Array<[string, string, string]> = [
-    ["LCP", data.lcp?.display ?? "-", "Largest Contentful Paint"],
-    ["TBT", data.tbt?.display ?? "-", "Total Blocking Time"],
-    ["CLS", data.cls?.display ?? "-", "Cumulative Layout Shift"],
-    ["FCP", data.fcp?.display ?? "-", "First Contentful Paint"],
-    ["Speed Index", data.speedIndex?.display ?? "-", "Скорость отображения"],
+function buildCruxBlock(m?: CruxData, d?: CruxData): (Paragraph | Table)[] {
+  const blocks: (Paragraph | Table)[] = [subHeading("2.1. Полевые данные реальных пользователей (Chrome UX Report / CrUX)")];
+  if (!m && !d) {
+    blocks.push(
+      calloutBox(
+        "Полевые данные CrUX отсутствуют",
+        [
+          "Google Chrome UX Report не накопил достаточный объём реальных посещений за последние 28 дней для этого URL/домена.",
+          "Оценка и план оптимизации построены на лабораторном замере Google Lighthouse (эмуляция Moto G4 / медленный 4G для Mobile и широкополосный канал для Desktop). После роста трафика проверяйте вкладку Core Web Vitals в Google Search Console.",
+        ],
+        C.muted,
+        C.zebraBg,
+      ),
+    );
+    return blocks;
+  }
+
+  const srcNote = (c?: CruxData) => (!c ? "нет данных" : c.source === "url" ? "по URL" : "по домену (Origin)");
+  blocks.push(
+    pText(
+      `Источник реальных замеров Chrome за 28 дней (75-й перцентиль): Mobile — ${srcNote(m)}, Desktop — ${srcNote(d)}. Полевые данные напрямую учитываются Google в оценке Page Experience.`,
+      { size: 19, color: C.muted, after: 100 },
+    ),
+  );
+
+  const ws = scaleWidths([26, 14, 15, 15, 15, 15]);
+  const rows: Array<[string, string, CruxMetric | undefined, CruxMetric | undefined, "ms" | "cls"]> = [
+    ["LCP (главный контент)", "≤ 2,5 с", m?.lcp, d?.lcp, "ms"],
+    ["INP (отклик на действия)", "≤ 200 мс", m?.inp, d?.inp, "ms"],
+    ["CLS (сдвиги макета)", "≤ 0,10", m?.cls, d?.cls, "cls"],
+    ["FCP (первая отрисовка)", "≤ 1,8 с", m?.fcp, d?.fcp, "ms"],
+    ["TTFB (ответ сервера)", "≤ 800 мс", m?.ttfb, d?.ttfb, "ms"],
   ];
 
-  blocks.push(heading("Core Web Vitals", HeadingLevel.HEADING_2));
   blocks.push(
     new Table({
-      width: { size: 9360, type: WidthType.DXA },
-      columnWidths: [2000, 2000, 5360],
+      width: { size: PAGE_W, type: WidthType.DXA },
+      columnWidths: ws,
       rows: [
         new TableRow({
           tableHeader: true,
           children: [
-            cell("Метрика", { bold: true, bg: "F3F4F6", width: 2000 }),
-            cell("Значение", { bold: true, bg: "F3F4F6", width: 2000 }),
-            cell("Описание", { bold: true, bg: "F3F4F6", width: 5360 }),
+            dataCell("Полевая метрика (p75)", { bold: true, bg: C.headerBg, color: C.navy, width: ws[0] }),
+            dataCell("Норма", { bold: true, bg: C.headerBg, color: C.navy, width: ws[1], align: AlignmentType.CENTER }),
+            dataCell("Mobile", { bold: true, bg: C.headerBg, color: C.navy, width: ws[2], align: AlignmentType.CENTER }),
+            dataCell("Оценка (Mob)", { bold: true, bg: C.headerBg, color: C.navy, width: ws[3], align: AlignmentType.CENTER }),
+            dataCell("Desktop", { bold: true, bg: C.headerBg, color: C.navy, width: ws[4], align: AlignmentType.CENTER }),
+            dataCell("Оценка (Desk)", { bold: true, bg: C.headerBg, color: C.navy, width: ws[5], align: AlignmentType.CENTER }),
           ],
         }),
-        ...metrics.map(
-          ([m, v, d]) =>
+        ...rows.map(([name, norm, mv, dv, kind]) => {
+          const mc = cruxCatRu(mv?.category);
+          const dc = cruxCatRu(dv?.category);
+          return new TableRow({
+            children: [
+              dataCell(name, { bold: true, width: ws[0] }),
+              dataCell(norm, { width: ws[1], color: C.muted, align: AlignmentType.CENTER }),
+              dataCell(formatCruxVal(mv, kind), { bold: true, width: ws[2], align: AlignmentType.CENTER }),
+              dataCell(mc.label, { bold: true, width: ws[3], color: mc.color, bg: mc.bg, align: AlignmentType.CENTER }),
+              dataCell(formatCruxVal(dv, kind), { bold: true, width: ws[4], align: AlignmentType.CENTER }),
+              dataCell(dc.label, { bold: true, width: ws[5], color: dc.color, bg: dc.bg, align: AlignmentType.CENTER }),
+            ],
+          });
+        }),
+      ],
+    }),
+  );
+  return blocks;
+}
+
+function buildMetricsSection(a: UnifiedPageSpeedAnalysis): (Paragraph | Table)[] {
+  const blocks: (Paragraph | Table)[] = [
+    sectionHeading("2", "Сводная матрица метрик: Mobile vs Desktop"),
+    pText("Лабораторные показатели Google Lighthouse сведены в единую сравнительную таблицу с официальными порогами Core Web Vitals.", { size: 19, color: C.muted, after: 100 }),
+  ];
+
+  const ws = scaleWidths([30, 14, 14, 14, 14, 14]);
+  blocks.push(
+    new Table({
+      width: { size: PAGE_W, type: WidthType.DXA },
+      columnWidths: ws,
+      rows: [
+        new TableRow({
+          tableHeader: true,
+          children: [
+            dataCell("Метрика", { bold: true, bg: C.headerBg, color: C.navy, width: ws[0] }),
+            dataCell("Норма Google", { bold: true, bg: C.headerBg, color: C.navy, width: ws[1], align: AlignmentType.CENTER }),
+            dataCell("Mobile", { bold: true, bg: C.headerBg, color: C.navy, width: ws[2], align: AlignmentType.CENTER }),
+            dataCell("Статус (Mob)", { bold: true, bg: C.headerBg, color: C.navy, width: ws[3], align: AlignmentType.CENTER }),
+            dataCell("Desktop", { bold: true, bg: C.headerBg, color: C.navy, width: ws[4], align: AlignmentType.CENTER }),
+            dataCell("Статус (Desk)", { bold: true, bg: C.headerBg, color: C.navy, width: ws[5], align: AlignmentType.CENTER }),
+          ],
+        }),
+        ...a.metricsMatrix.map((row, idx) => {
+          const mc = statusColors(row.mobileStatus);
+          const dc = statusColors(row.desktopStatus);
+          const rowBg = idx % 2 === 1 ? C.zebraBg : undefined;
+          return new TableRow({
+            children: [
+              dataCell(row.label, { bold: true, width: ws[0], bg: rowBg }),
+              dataCell(row.threshold, { width: ws[1], color: C.muted, bg: rowBg, align: AlignmentType.CENTER }),
+              dataCell(row.mobileDisplay, { bold: true, width: ws[2], bg: rowBg, align: AlignmentType.CENTER }),
+              dataCell(statusLabelRu(row.mobileStatus), { bold: true, width: ws[3], color: mc.text, bg: mc.bg, align: AlignmentType.CENTER }),
+              dataCell(row.desktopDisplay, { bold: true, width: ws[4], bg: rowBg, align: AlignmentType.CENTER }),
+              dataCell(statusLabelRu(row.desktopStatus), { bold: true, width: ws[5], color: dc.text, bg: dc.bg, align: AlignmentType.CENTER }),
+            ],
+          });
+        }),
+      ],
+    }),
+  );
+
+  if (a.lcpElementMobile || a.lcpElementDesktop) {
+    const lines: string[] = [];
+    if (a.lcpElementMobile) lines.push(`Mobile LCP-элемент: ${a.lcpElementMobile}`);
+    if (a.lcpElementDesktop) lines.push(`Desktop LCP-элемент: ${a.lcpElementDesktop}`);
+    blocks.push(new Paragraph({ spacing: { after: 100 }, children: [] }));
+    blocks.push(calloutBox("Зафиксированный главный элемент первого экрана (LCP)", lines, C.primary, C.headerBg));
+  }
+
+  blocks.push(...buildCruxBlock(a.cruxMobile, a.cruxDesktop));
+  return blocks;
+}
+
+function buildRoadmapSection(a: UnifiedPageSpeedAnalysis): (Paragraph | Table)[] {
+  const blocks: (Paragraph | Table)[] = [
+    sectionHeading("3", "Приоритизированный план внедрения (Roadmap P1 → P2 → P3)"),
+  ];
+  if (a.issues.length === 0) {
+    blocks.push(calloutBox("Проблемных аудитов не обнаружено", ["Все проверки Google Lighthouse для Mobile и Desktop пройдены успешно."], C.goodText, C.goodBg));
+    return blocks;
+  }
+
+  blocks.push(
+    pText(
+      "Задачи из мобильной и десктопной проверок объединены без дублирования и ранжированы по влиянию на Core Web Vitals, экономии времени загрузки и приоритету Mobile-First Indexing.",
+      { size: 19, color: C.muted, after: 100 },
+    ),
+  );
+
+  const ws = scaleWidths([5, 10, 31, 14, 12, 12, 10, 8]);
+  blocks.push(
+    new Table({
+      width: { size: PAGE_W, type: WidthType.DXA },
+      columnWidths: ws,
+      rows: [
+        new TableRow({
+          tableHeader: true,
+          children: [
+            dataCell("№", { bold: true, bg: C.headerBg, color: C.navy, width: ws[0], size: 16, align: AlignmentType.CENTER }),
+            dataCell("Приор.", { bold: true, bg: C.headerBg, color: C.navy, width: ws[1], size: 16, align: AlignmentType.CENTER }),
+            dataCell("Задача оптимизации", { bold: true, bg: C.headerBg, color: C.navy, width: ws[2], size: 16 }),
+            dataCell("Версия", { bold: true, bg: C.headerBg, color: C.navy, width: ws[3], size: 16, align: AlignmentType.CENTER }),
+            dataCell("Метрики", { bold: true, bg: C.headerBg, color: C.navy, width: ws[4], size: 16, align: AlignmentType.CENTER }),
+            dataCell("Потенциал", { bold: true, bg: C.headerBg, color: C.navy, width: ws[5], size: 16, align: AlignmentType.CENTER }),
+            dataCell("Роль", { bold: true, bg: C.headerBg, color: C.navy, width: ws[6], size: 16, align: AlignmentType.CENTER }),
+            dataCell("Сложн.", { bold: true, bg: C.headerBg, color: C.navy, width: ws[7], size: 16, align: AlignmentType.CENTER }),
+          ],
+        }),
+        ...a.issues.map((it, idx) => {
+          const pc = priorityColors(it.priority);
+          const bg = idx % 2 === 1 ? C.zebraBg : undefined;
+          return new TableRow({
+            children: [
+              dataCell(String(idx + 1), { width: ws[0], size: 16, bg, align: AlignmentType.CENTER }),
+              dataCell(it.priority, { bold: true, width: ws[1], size: 16, color: pc.text, bg: pc.bg, align: AlignmentType.CENTER }),
+              dataCell(it.title, { bold: true, width: ws[2], size: 16, bg }),
+              dataCell(it.scopeLabel, { width: ws[3], size: 16, bg, align: AlignmentType.CENTER }),
+              dataCell(it.cwv.join(", "), { width: ws[4], size: 16, color: C.primary, bg, align: AlignmentType.CENTER }),
+              dataCell(formatSavingsLabel(it.maxSavingsMs, it.maxSavingsBytes), { width: ws[5], size: 16, bg, align: AlignmentType.CENTER }),
+              dataCell(it.role, { width: ws[6], size: 16, color: C.muted, bg, align: AlignmentType.CENTER }),
+              dataCell(it.effort, { width: ws[7], size: 16, color: C.muted, bg, align: AlignmentType.CENTER }),
+            ],
+          });
+        }),
+      ],
+    }),
+  );
+
+  blocks.push(subHeading("Поэтапный порядок работ"));
+  blocks.push(bullet(`Этап 1 (P1 — критические блокеры, задач: ${a.p1Issues.length}): устранение факторов, напрямую проваливающих мобильный LCP, TBT/INP, CLS или TTFB. Максимальный прирост скорости в первый спринт.`));
+  blocks.push(bullet(`Этап 2 (P2 — высокая важность, задач: ${a.p2Issues.length}): оптимизация кода, изображений, кэширования и сторонних скриптов на обеих версиях.`));
+  blocks.push(bullet(`Этап 3 (P3 — системная полировка, задач: ${a.p3Issues.length}): второстепенная диагностика, снижение веса DOM и долгосрочный запас производительности.`));
+  return blocks;
+}
+
+function buildIssueCard(it: MergedIssue, num: number): (Paragraph | Table)[] {
+  const pc = priorityColors(it.priority);
+  const blocks: (Paragraph | Table)[] = [];
+
+  blocks.push(
+    new Paragraph({
+      keepNext: true,
+      spacing: { before: 220, after: 80 },
+      children: [
+        new TextRun({ text: `${num}. `, bold: true, size: 23, color: C.navy, font: FONT }),
+        new TextRun({ text: `[${pc.label}] `, bold: true, size: 21, color: pc.text, font: FONT }),
+        new TextRun({ text: it.title, bold: true, size: 23, color: C.navy, font: FONT }),
+      ],
+    }),
+  );
+
+  const mw = scaleWidths([22, 22, 22, 34]);
+  blocks.push(
+    new Table({
+      width: { size: PAGE_W, type: WidthType.DXA },
+      columnWidths: mw,
+      rows: [
+        new TableRow({
+          children: [
+            dataCell(`Охват: ${it.scopeLabel}`, { bold: true, width: mw[0], size: 17, bg: C.zebraBg, color: C.navy }),
+            dataCell(`Mobile: ${it.mobileValue ?? (it.scope === "desktop" ? "норма" : "выявлено")}`, { width: mw[1], size: 17, bg: C.zebraBg }),
+            dataCell(`Desktop: ${it.desktopValue ?? (it.scope === "mobile" ? "норма" : "выявлено")}`, { width: mw[2], size: 17, bg: C.zebraBg }),
+            dataCell(`CWV: ${it.cwv.join(", ")} · ${it.role} (${it.effort})`, { width: mw[3], size: 17, bg: C.zebraBg, color: C.primary }),
+          ],
+        }),
+      ],
+    }),
+  );
+
+  blocks.push(
+    new Paragraph({
+      spacing: { before: 80, after: 60, line: 255 },
+      children: [
+        new TextRun({ text: "Почему это важно: ", bold: true, size: 19, color: C.navy, font: FONT }),
+        new TextRun({ text: it.why, size: 19, color: C.text, font: FONT }),
+      ],
+    }),
+  );
+
+  blocks.push(pText("Что и как исправить:", { bold: true, size: 19, color: C.primary, after: 40 }));
+  for (const step of it.steps) blocks.push(bullet(step));
+
+  if (it.resources.length > 0) {
+    blocks.push(pText("Проблемные ресурсы, выявленные проверкой:", { bold: true, size: 18, color: C.muted, before: 60, after: 50 }));
+    const rw = scaleWidths([68, 16, 16]);
+    blocks.push(
+      new Table({
+        width: { size: PAGE_W, type: WidthType.DXA },
+        columnWidths: rw,
+        rows: [
+          new TableRow({
+            tableHeader: true,
+            children: [
+              dataCell("URL / элемент / источник", { bold: true, bg: C.headerBg, color: C.navy, width: rw[0], size: 16 }),
+              dataCell("Время", { bold: true, bg: C.headerBg, color: C.navy, width: rw[1], size: 16, align: AlignmentType.CENTER }),
+              dataCell("Объём", { bold: true, bg: C.headerBg, color: C.navy, width: rw[2], size: 16, align: AlignmentType.CENTER }),
+            ],
+          }),
+          ...it.resources.map((r) =>
             new TableRow({
-              children: [cell(m, { bold: true, width: 2000 }), cell(v, { width: 2000 }), cell(d, { width: 5360, color: "6B7280" })],
+              children: [
+                dataCell(r.detail ? `${r.label} (${r.detail})` : r.label, { width: rw[0], size: 16 }),
+                dataCell(r.savingsMs ? formatMsRu(r.savingsMs) : "—", { width: rw[1], size: 16, color: C.muted, align: AlignmentType.CENTER }),
+                dataCell(r.savingsBytes ? formatBytesRu(r.savingsBytes) : "—", { width: rw[2], size: 16, color: C.muted, align: AlignmentType.CENTER }),
+              ],
             }),
+          ),
+        ],
+      }),
+    );
+  }
+
+  blocks.push(
+    new Paragraph({
+      spacing: { before: 70, after: 110, line: 250 },
+      children: [
+        new TextRun({ text: "Критерий приёмки: ", bold: true, size: 18, color: C.goodText, font: FONT }),
+        new TextRun({ text: it.acceptance, size: 18, color: C.text, italics: true, font: FONT }),
+      ],
+    }),
+  );
+
+  return blocks;
+}
+
+function buildDetailsSection(a: UnifiedPageSpeedAnalysis): (Paragraph | Table)[] {
+  const blocks: (Paragraph | Table)[] = [
+    new Paragraph({ children: [new PageBreak()] }),
+    sectionHeading("4", "Детальный технический разбор и ТЗ для разработки"),
+  ];
+  if (a.issues.length === 0) {
+    blocks.push(pText("Технических правок не требуется — страница соответствует требованиям скорости Google.", { color: C.goodText, bold: true }));
+    return blocks;
+  }
+  a.issues.forEach((it, idx) => blocks.push(...buildIssueCard(it, idx + 1)));
+  return blocks;
+}
+
+function buildKpiAndProtocolSection(a: UnifiedPageSpeedAnalysis): (Paragraph | Table)[] {
+  const blocks: (Paragraph | Table)[] = [
+    sectionHeading("5", "Целевые KPI и протокол проверки внедрения"),
+    pText("После реализации задач этапов P1–P2 рекомендуется сверить фактический результат по таблице целевых ориентиров:", { size: 19, color: C.muted, after: 100 }),
+  ];
+
+  const ws = scaleWidths([36, 18, 18, 28]);
+  blocks.push(
+    new Table({
+      width: { size: PAGE_W, type: WidthType.DXA },
+      columnWidths: ws,
+      rows: [
+        new TableRow({
+          tableHeader: true,
+          children: [
+            dataCell("Показатель", { bold: true, bg: C.headerBg, color: C.navy, width: ws[0] }),
+            dataCell("Текущий Mobile", { bold: true, bg: C.headerBg, color: C.navy, width: ws[1], align: AlignmentType.CENTER }),
+            dataCell("Текущий Desktop", { bold: true, bg: C.headerBg, color: C.navy, width: ws[2], align: AlignmentType.CENTER }),
+            dataCell("Целевой ориентир", { bold: true, bg: C.headerBg, color: C.navy, width: ws[3], align: AlignmentType.CENTER }),
+          ],
+        }),
+        ...a.metricsMatrix.slice(0, 7).map((r, i) =>
+          new TableRow({
+            children: [
+              dataCell(r.label, { bold: true, width: ws[0], bg: i % 2 === 1 ? C.zebraBg : undefined }),
+              dataCell(r.mobileDisplay, { width: ws[1], bg: i % 2 === 1 ? C.zebraBg : undefined, align: AlignmentType.CENTER }),
+              dataCell(r.desktopDisplay, { width: ws[2], bg: i % 2 === 1 ? C.zebraBg : undefined, align: AlignmentType.CENTER }),
+              dataCell(r.targetAfterFix, { bold: true, width: ws[3], color: C.goodText, bg: C.goodBg, align: AlignmentType.CENTER }),
+            ],
+          }),
         ),
       ],
     }),
   );
 
-  // Top-3
-  const top3 = [...data.opportunities, ...data.diagnostics, ...data.failed]
-    .map((it) => ({ it, w: (it.savingsMs ?? 0) + { critical: 3, warning: 2, info: 1 }[it.severity] * 50 }))
-    .filter((x) => x.w > 0)
-    .sort((a, b) => b.w - a.w)
-    .slice(0, 3)
-    .map((x) => x.it);
-
-  if (top3.length) {
-    blocks.push(heading("Топ-3 приоритета", HeadingLevel.HEADING_2));
-    top3.forEach((it, i) => {
-      blocks.push(
-        new Paragraph({
-          spacing: { before: 80, after: 40 },
-          children: [
-            new TextRun({ text: `${i + 1}. `, bold: true, font: "Calibri", size: 22, color: sevHex(it.severity) }),
-            new TextRun({ text: it.title, bold: true, font: "Calibri", size: 22 }),
-            it.savingsMs && it.savingsMs > 0
-              ? new TextRun({ text: `  · экономия ~${Math.round(it.savingsMs)} мс`, color: "6B7280", font: "Calibri", size: 20 })
-              : it.displayValue
-                ? new TextRun({ text: `  · ${it.displayValue}`, color: "6B7280", font: "Calibri", size: 20 })
-                : new TextRun({ text: "" }),
-          ],
-        }),
-      );
-    });
-  }
-
-  // Audit groups
-  const groups: Array<[string, AuditItem[]]> = [
-    ["Возможности ускорения", data.opportunities],
-    ["Диагностика", data.diagnostics],
-    ["Прочие найденные проблемы", data.failed],
-  ];
-
-  for (const [title, items] of groups) {
-    if (!items.length) continue;
-    blocks.push(heading(`${title} (${items.length})`, HeadingLevel.HEADING_2));
-    for (const it of items) {
-      blocks.push(
-        new Paragraph({
-          spacing: { before: 120, after: 40 },
-          children: [
-            new TextRun({ text: `[${sevLabel(it.severity)}] `, bold: true, color: sevHex(it.severity), font: "Calibri", size: 20 }),
-            new TextRun({ text: it.title, bold: true, font: "Calibri", size: 22 }),
-            it.displayValue ? new TextRun({ text: `  · ${it.displayValue}`, color: "4B5563", font: "Calibri", size: 20 }) : new TextRun({ text: "" }),
-            it.savingsMs && it.savingsMs > 0
-              ? new TextRun({ text: `  · экономия ~${Math.round(it.savingsMs)} мс`, color: "4B5563", font: "Calibri", size: 20 })
-              : new TextRun({ text: "" }),
-          ],
-        }),
-      );
-      const desc = cleanDescription(it.description);
-      if (desc) blocks.push(p(desc, { color: "4B5563", size: 20 }));
-    }
-  }
+  blocks.push(subHeading("Порядок контроля результата"));
+  blocks.push(bullet("Выполните 3 последовательных замера в Google PageSpeed Insights для Mobile и Desktop и ориентируйтесь на медианное значение (единичный замер может колебаться на ±5–7 баллов)."));
+  blocks.push(bullet("Проверьте, что правки внедрены не только на главной, но и на шаблонах ключевых коммерческих/посадочных страниц и карточек."));
+  blocks.push(bullet("Отслеживайте динамику реальных пользователей в Google Search Console → «Основные интернет-показатели» (окно обновления CrUX — 28 дней)."));
+  blocks.push(bullet("Зафиксируйте бюджет производительности (Performance Budget) перед следующими релизами и подключением новых маркетинговых скриптов."));
 
   return blocks;
+}
+
+export function buildPageSpeedDocx(opts: {
+  url: string;
+  results: PageSpeedResults;
+  checkedAt?: string | null;
+}): { doc: Document; analysis: UnifiedPageSpeedAnalysis } {
+  const analysis = analyzePageSpeed(opts);
+  const children: (Paragraph | Table)[] = [
+    ...buildCover(analysis),
+    ...buildExecutiveSection(analysis),
+    ...buildMetricsSection(analysis),
+    ...buildRoadmapSection(analysis),
+    ...buildDetailsSection(analysis),
+    ...buildKpiAndProtocolSection(analysis),
+  ];
+
+  const doc = new Document({
+    creator: "SEO-Аудит",
+    title: `Экспертный аудит PageSpeed (Mobile + Desktop) — ${analysis.url}`,
+    numbering: {
+      config: [
+        {
+          reference: "ps-bullets",
+          levels: [
+            {
+              level: 0,
+              format: LevelFormat.BULLET,
+              text: "•",
+              alignment: AlignmentType.LEFT,
+              style: { paragraph: { indent: { left: 460, hanging: 220 } } },
+            },
+          ],
+        },
+      ],
+    },
+    styles: {
+      default: { document: { run: { font: FONT, size: 20, color: C.text } } },
+    },
+    sections: [
+      {
+        properties: {
+          titlePage: true,
+          page: {
+            size: { width: 11906, height: 16838 },
+            margin: { top: 900, right: 900, bottom: 900, left: 900 },
+          },
+        },
+        headers: {
+          default: new Header({
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.RIGHT,
+                children: [
+                  new TextRun({
+                    text: `Аудит PageSpeed (Mobile + Desktop)  ·  ${analysis.url.slice(0, 70)}`,
+                    size: 16,
+                    color: C.muted,
+                    font: FONT,
+                  }),
+                ],
+              }),
+            ],
+          }),
+        },
+        footers: {
+          default: new Footer({
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: [
+                  new TextRun({ text: "SEO-Аудит · Google PageSpeed Insights  |  Стр. ", size: 16, color: C.muted, font: FONT }),
+                  new TextRun({ children: [PageNumber.CURRENT], size: 16, color: C.muted, font: FONT }),
+                  new TextRun({ text: " из ", size: 16, color: C.muted, font: FONT }),
+                  new TextRun({ children: [PageNumber.TOTAL_PAGES], size: 16, color: C.muted, font: FONT }),
+                ],
+              }),
+            ],
+          }),
+        },
+        children,
+      },
+    ],
+  });
+
+  return { doc, analysis };
 }
 
 export async function downloadPageSpeedReportDocx(opts: {
@@ -562,101 +700,8 @@ export async function downloadPageSpeedReportDocx(opts: {
   results: PageSpeedResults;
   checkedAt?: string | null;
 }): Promise<void> {
-  const { url, results, checkedAt } = opts;
-  const date = checkedAt ? new Date(checkedAt) : new Date();
-  const dateStr = date.toLocaleString("ru-RU", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-
-  const children: (Paragraph | Table)[] = [
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { after: 80 },
-      children: [new TextRun({ text: "PageSpeed Insights · отчёт", color: "6B7280", font: "Calibri", size: 20 })],
-    }),
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { after: 120 },
-      children: [new TextRun({ text: "Аудит скорости загрузки", bold: true, font: "Calibri", size: 40 })],
-    }),
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { after: 60 },
-      children: [new TextRun({ text: url, font: "Calibri", size: 22, color: "2563EB" })],
-    }),
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { after: 400 },
-      children: [new TextRun({ text: `Дата проверки: ${dateStr}`, font: "Calibri", size: 20, color: "6B7280" })],
-    }),
-  ];
-
-  if (results.mobile) {
-    children.push(...(strategyBlock("Мобильная версия", results.mobile) as (Paragraph | Table)[]));
-  }
-  if (results.desktop) {
-    if (results.mobile) children.push(new Paragraph({ children: [new PageBreak()] }));
-    children.push(...(strategyBlock("Десктоп версия", results.desktop) as (Paragraph | Table)[]));
-  }
-
-  children.push(
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { before: 400 },
-      children: [
-        new TextRun({
-          text: "Отчёт сгенерирован на основе данных Google PageSpeed Insights · Lighthouse",
-          color: "9CA3AF",
-          font: "Calibri",
-          size: 18,
-          italics: true,
-        }),
-      ],
-    }),
-  );
-
-  const doc = new Document({
-    styles: {
-      default: { document: { run: { font: "Calibri", size: 22 } } },
-      paragraphStyles: [
-        {
-          id: "Heading1",
-          name: "Heading 1",
-          basedOn: "Normal",
-          next: "Normal",
-          quickFormat: true,
-          run: { size: 32, bold: true, color: "0F172A", font: "Calibri" },
-          paragraph: { spacing: { before: 360, after: 180 }, outlineLevel: 0 },
-        },
-        {
-          id: "Heading2",
-          name: "Heading 2",
-          basedOn: "Normal",
-          next: "Normal",
-          quickFormat: true,
-          run: { size: 26, bold: true, color: "1E3A8A", font: "Calibri" },
-          paragraph: { spacing: { before: 240, after: 120 }, outlineLevel: 1 },
-        },
-      ],
-    },
-    sections: [
-      {
-        properties: {
-          page: {
-            size: { width: 12240, height: 15840 },
-            margin: { top: 1440, right: 1440, bottom: 1440, left: 1440 },
-          },
-        },
-        children,
-      },
-    ],
-  });
-
+  const { doc, analysis } = buildPageSpeedDocx(opts);
   const blob = await Packer.toBlob(doc);
-  const safeUrl = url.replace(/^https?:\/\//, "").replace(/[^\w.-]+/g, "_").slice(0, 60);
-  saveAs(blob, `pagespeed_${safeUrl}_${date.toISOString().slice(0, 10)}.docx`);
+  const safeUrl = analysis.url.replace(/^https?:\/\//, "").replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 55);
+  saveAs(blob, `pagespeed_expert_${safeUrl}_${analysis.checkedAt.toISOString().slice(0, 10)}.docx`);
 }
