@@ -2,3 +2,7 @@
 - [x] Проверить переключение языков на обеих страницах после входа.
 - [x] Handle empty Serper balance without a competitor-search 502 and preserve manual input.
 - [x] Inspect sibling search flows, run regression tests, and verify signed-in competitor search.
+- [x] Добавить очередь Mobile + Desktop для 1–5 страниц одного сайта.
+- [x] Объединить проблемы всех страниц, подключение ИИ-разбора и ТЗ в общий Word-отчёт.
+- [x] Проверить ограничения, живые замеры трёх страниц и скачивание отчёта.
+- [ ] Проверить успешный ИИ-разбор: OpenRouter вернул 402, требуется пополнение его баланса; повторные вызовы остановлены.

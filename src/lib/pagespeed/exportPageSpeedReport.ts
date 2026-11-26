@@ -18,6 +18,7 @@ import {
   VerticalAlign,
 } from "docx";
 import { saveAs } from "file-saver";
+import { analyzeSiteSpeed, type ExpertReport, type PageCheck } from './batch';
 import {
   analyzePageSpeed,
   formatBytesRu,
@@ -704,4 +705,63 @@ export async function downloadPageSpeedReportDocx(opts: {
   const blob = await Packer.toBlob(doc);
   const safeUrl = analysis.url.replace(/^https?:\/\//, "").replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 55);
   saveAs(blob, `pagespeed_expert_${safeUrl}_${analysis.checkedAt.toISOString().slice(0, 10)}.docx`);
+}
+
+export function buildSiteSpeedDocx(pages: PageCheck[], expert?: ExpertReport | null): Document {
+  const site = analyzeSiteSpeed(pages);
+  if (!site.measuredCount) throw new Error('Нет замеров для отчёта');
+  const children: (Paragraph | Table)[] = [
+    sectionHeading('1', 'Комплексный аудит скорости сайта · Mobile + Desktop'),
+    pText(`Сайт: ${new URL(pages[0]?.url ?? site.analyses[0]?.url ?? '').hostname}`, { bold: true }),
+    pText(`Получены данные ${site.measuredCount} из ${site.requestedCount} выбранных страниц. Дата: ${formatDateRu(new Date())}.`),
+    calloutBox('Границы исследования', [
+      'Выводы относятся только к выбранным страницам. Повторяющиеся проблемы — кандидаты на общие правки; общий шаблон или серверную причину необходимо подтвердить разработчику.',
+      'Performance — лабораторный балл, не SEO-рейтинг сайта. TBT не заменяет INP; прохождение Core Web Vitals оценивается по полевым LCP, INP и CLS. Данные Origin относятся к домену, не к конкретной странице.',
+      'Экономия отдельных аудитов может пересекаться: её нельзя складывать или обещать рост позиций.',
+    ]),
+    pText(`Уникальных задач: ${site.issues.length}; повторяются на нескольких страницах: ${site.issues.filter(i => i.repeated).length}; P1: ${site.issues.filter(i => i.priority === 'P1').length}.`, { bold: true, before: 150 }),
+  ];
+  const ws = scaleWidths([44, 14, 14, 28]);
+  children.push(new Table({ width: { size: PAGE_W, type: WidthType.DXA }, columnWidths: ws, rows: [
+    new TableRow({ tableHeader: true, children: ['Страница', 'Mobile', 'Desktop', 'Полнота замера'].map((v, i) => dataCell(v, { bold: true, width: ws[i], bg: C.headerBg })) }),
+    ...pages.map(p => new TableRow({ children: [p.url, p.results.mobile?.score == null ? 'Нет балла' : String(p.results.mobile.score), p.results.desktop?.score == null ? 'Нет балла' : String(p.results.desktop.score), p.status === 'complete' ? 'Обе версии' : p.status === 'partial' ? 'Неполный замер' : 'Нет замеров'].map((v, i) => dataCell(v, { width: ws[i] })) })),
+  ] }));
+  for (const p of pages) for (const [device, error] of Object.entries(p.errors)) children.push(pText(`${p.url} · ${device}: ${error}`, { color: C.warnText }));
+  children.push(sectionHeading('2', 'Экспертный ИИ-разбор'));
+  if (expert) {
+    children.push(pText(expert.summary));
+    expert.limitations.forEach(v => children.push(bullet(v)));
+  } else children.push(pText('ИИ-разбор не получен. ТЗ ниже основано на измерениях Google и техническом справочнике; оно не является ИИ-заключением.', { color: C.warnText }));
+  children.push(sectionHeading('3', 'Объединённое ТЗ программисту · P1 → P2 → P3'));
+  if (!site.issues.length) children.push(pText('В доступных замерах проблемных аудитов не обнаружено. Это не подтверждает отсутствие проблем на непроверенных страницах.'));
+  site.issues.forEach((issue, index) => {
+    const ai = expert?.tasks.find(t => t.id === issue.id);
+    children.push(subHeading(issue.repeated ? `Повторяющаяся проблема · ${issue.pages.length} страниц` : 'Локальная проблема'));
+    children.push(pText(`Источник: Google Lighthouse · ${issue.id}${ai ? ' · дополнено ИИ' : ' · технический справочник'}`, { color: C.muted, size: 18 }));
+    issue.pages.forEach(p => {
+      children.push(pText(`${p.url} · ${p.scope}`, { bold: true, size: 18 }));
+      p.resources.forEach(r => children.push(pText(`Ресурс: ${r.label}${r.detail ? ` · ${r.detail}` : ''}`, { size: 17, color: C.muted })));
+    });
+    children.push(...buildIssueCard({ ...issue, resources: [], why: ai?.rationale ?? issue.why, steps: ai?.steps ?? issue.steps, acceptance: ai?.acceptance ?? issue.acceptance }, index + 1));
+  });
+  children.push(new Paragraph({ children: [new PageBreak()] }), sectionHeading('4', 'Замеры по каждой странице'));
+  site.analyses.forEach(a => { children.push(subHeading(a.url), ...buildMetricsSection(a)); });
+  children.push(sectionHeading('5', 'Протокол приёмки'));
+  ['Повторить Mobile и Desktop для всех выбранных URL после внедрения; сделать по три замера и сравнить медианы в одинаковых условиях.',
+    'Проверить меню, формы, корзину и аналитику после изменения JavaScript/CSS; исключить функциональные регрессии.',
+    'Целевые ориентиры: LCP ≤ 2,5 с, CLS ≤ 0,1, лабораторный TBT ≤ 200 мс. Полевой INP ≤ 200 мс оценивается отдельно по CrUX.',
+    'Полевые показатели проверить после обновления 28-дневного окна CrUX; отсутствие данных не считать успешной приёмкой.',
+  ].forEach(v => children.push(bullet(v)));
+  return new Document({ creator: 'SEO-Аудит', title: 'Комплексный PageSpeed-аудит и ТЗ программисту',
+    numbering: { config: [{ reference: 'ps-bullets', levels: [{ level: 0, format: LevelFormat.BULLET, text: '•', alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 460, hanging: 220 } } } }] }] },
+    styles: { default: { document: { run: { font: FONT, size: 20, color: C.text } } } },
+    sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 900, right: 900, bottom: 900, left: 900 } } },
+      footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: 'SEO-Аудит · PageSpeed · ', font: FONT, size: 16 }), new TextRun({ children: [PageNumber.CURRENT], size: 16 })] })] }) }, children }],
+  });
+}
+
+export async function downloadSiteSpeedDocx(pages: PageCheck[], expert?: ExpertReport | null) {
+  const blob = await Packer.toBlob(buildSiteSpeedDocx(pages, expert));
+  const host = new URL(pages[0]?.url ?? '').hostname.replace(/[^\w.-]/g, '_');
+  saveAs(blob, `pagespeed_${host}_${new Date().toISOString().slice(0, 10)}.docx`);
 }

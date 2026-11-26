@@ -165,17 +165,18 @@ function extractAudits(lh: any): { opportunities: AuditItem[]; diagnostics: Audi
   return { opportunities, diagnostics, failed, passedAuditsCount };
 }
 
-async function fetchPageSpeed(url: string, strategy: Strategy): Promise<PageSpeedMetrics> {
+export async function fetchPageSpeed(url: string, strategy: Strategy, signal?: AbortSignal): Promise<PageSpeedMetrics> {
   const apiUrl = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=${encodeURIComponent(
     url,
   )}&key=${PAGESPEED_API_KEY}&strategy=${strategy}&category=performance&locale=ru`;
-  const res = await fetch(apiUrl);
+  const res = await fetch(apiUrl, { signal });
   if (!res.ok) {
     const text = await res.text();
     throw new Error(`PageSpeed API ${res.status}: ${text.slice(0, 200)}`);
   }
   const data = await res.json();
   const lh = data.lighthouseResult;
+  if (!lh || lh.runtimeError) throw new Error(lh?.runtimeError?.message ?? 'Google не вернул лабораторный замер страницы');
   const rawScore = lh?.categories?.performance?.score;
   const score = rawScore == null ? null : Math.round(rawScore * 100);
   const audits = lh?.audits ?? {};
@@ -468,9 +469,13 @@ function formatCheckedAt(iso: string): string {
 export function PageSpeedBlock({
   siteUrl,
   onResults,
+  initialData,
+  readOnly = false,
 }: {
   siteUrl?: string | null;
   onResults?: (data: { results: Results; checkedAt: string | null }) => void;
+  initialData?: { results: Results; checkedAt?: string };
+  readOnly?: boolean;
 }) {
   const [loading, setLoading] = useState<"both" | null>(null);
   const [results, setResults] = useState<Results>({});
@@ -487,7 +492,7 @@ export function PageSpeedBlock({
       onResults?.({ results: {}, checkedAt: null });
       return;
     }
-    const cached = loadCache(url);
+    const cached = initialData ? { results: initialData.results, checkedAt: initialData.checkedAt ?? null } : loadCache(url);
     if (cached) {
       setResults(cached.results);
       setCheckedAt(cached.checkedAt);
@@ -498,7 +503,7 @@ export function PageSpeedBlock({
       onResults?.({ results: {}, checkedAt: null });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url]);
+  }, [url, initialData]);
 
   const handleCheck = async () => {
     if (!url) {
@@ -568,7 +573,7 @@ export function PageSpeedBlock({
             <ExternalLink className="h-3.5 w-3.5" />
           </a>
         )}
-        <Button onClick={handleCheck} disabled={!url || loading !== null} size="sm">
+        {!readOnly && <Button onClick={handleCheck} disabled={!url || loading !== null} size="sm">
           {loading ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" /> Проверяем…
@@ -578,7 +583,7 @@ export function PageSpeedBlock({
           ) : (
             "Проверить скорость"
           )}
-        </Button>
+        </Button>}
       </div>
 
       {error && !hasResults && (
