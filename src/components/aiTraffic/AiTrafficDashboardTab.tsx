@@ -21,6 +21,7 @@ import {
   Info,
 } from 'lucide-react';
 import { VERIFICATION_META, type DailyStatRow, type AiTrafficSite } from '@/lib/aiTraffic/types';
+import { AiTrafficBotCharts } from './AiTrafficBotCharts';
 
 interface Props {
   site: AiTrafficSite;
@@ -201,6 +202,8 @@ export function AiTrafficDashboardTab({ site, dailyStats, periodDays, onGoToSetu
           </ResponsiveContainer>
         </div>
       </Card>
+
+      <AiTrafficBotCharts dailyStats={dailyStats} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <Card className="p-5 border-border bg-card space-y-3">
