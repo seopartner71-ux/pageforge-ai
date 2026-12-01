@@ -1,4 +1,5 @@
 import { buildZipArchive } from './zipBuilder';
+import { generateWpDiagnosticsPhp } from './wpDiagnostics';
 
 export interface WpPluginConfig {
   ingestUrl: string;
@@ -52,7 +53,7 @@ export function generateWpPluginPhp(cfg: WpPluginConfig): string {
 /**
  * Plugin Name: AI Traffic Monitor (WordPress Pilot)
  * Description: Локальная очередь и пакетная отправка обращений AI-ботов и AI-переходов с HMAC-подписью.
- * Version: 1.0.0
+ * Version: 1.0.1
  * Author: Системное SEO
  * Requires PHP: 7.4
  */
@@ -61,10 +62,12 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('AITM_VERSION', '1.0.0');
+define('AITM_VERSION', '1.0.1');
 define('AITM_OPTION_KEY', 'aitm_pilot_settings');
 define('AITM_MAX_QUEUE_ROWS', 2000);
 define('AITM_BATCH_SIZE', 100);
+
+${generateWpDiagnosticsPhp()}
 
 function aitm_table_name() {
     global $wpdb;
@@ -184,6 +187,10 @@ add_action('shutdown', function () {
     $ua = isset($_SERVER['HTTP_USER_AGENT']) ? substr((string) $_SERVER['HTTP_USER_AGENT'], 0, 512) : '';
     $referer = isset($_SERVER['HTTP_REFERER']) ? substr((string) $_SERVER['HTTP_REFERER'], 0, 1000) : '';
     $utm_source = isset($_GET['utm_source']) ? sanitize_text_field(wp_unslash($_GET['utm_source'])) : '';
+
+    $diagnostic_status = http_response_code();
+    if (!$diagnostic_status || $diagnostic_status < 100) $diagnostic_status = is_404() ? 404 : 200;
+    aitm_diagnostic_capture($uri, $ua, $diagnostic_status);
 
     if (!aitm_is_relevant_request($ua, $referer, $utm_source)) {
         return;
@@ -352,7 +359,22 @@ function aitm_render_admin_page() {
     $notice = '';
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && check_admin_referer('aitm_save_settings')) {
-        if (isset($_POST['aitm_action']) && $_POST['aitm_action'] === 'flush') {
+        $action = isset($_POST['aitm_action']) ? (string) $_POST['aitm_action'] : '';
+        if ($action === 'diagnostic_start') {
+            $now = time();
+            set_transient('aitm_diagnostic', ['until' => $now + AITM_DIAG_WINDOW, 'expires' => $now + AITM_DIAG_RETENTION, 'rows' => []], AITM_DIAG_RETENTION);
+            $notice = 'Временный журнал включён на 15 минут. Повторите проверку сайта в Grok, затем обновите эту страницу.';
+        } elseif ($action === 'diagnostic_stop') {
+            $state = get_transient('aitm_diagnostic');
+            if (is_array($state)) {
+                $state['until'] = time();
+                set_transient('aitm_diagnostic', $state, max(1, $state['expires'] - time()));
+            }
+            $notice = 'Сбор остановлен; журнал доступен до истечения часа с момента запуска.';
+        } elseif ($action === 'diagnostic_clear') {
+            delete_transient('aitm_diagnostic');
+            $notice = 'Временный журнал удалён.';
+        } elseif ($action === 'flush') {
             $res = aitm_send_batch(false);
             $notice = $res['message'];
         } elseif (isset($_POST['aitm_action']) && $_POST['aitm_action'] === 'heartbeat') {
@@ -401,6 +423,7 @@ function aitm_render_admin_page() {
     submit_button('Отправить очередь сейчас', 'secondary', 'submit', false);
     echo '</form>';
     echo '<p style="margin-top:16px;color:#555;">Ограничение PHP-плагина: фиксируются только запросы, дошедшие до WordPress. Статические файлы, ранние блокировки Nginx/WAF и ответы из full-page CDN/кэша без запуска PHP не видны плагину — сверяйте расхождения с access.log.</p>';
+    aitm_render_diagnostics();
     echo '</div>';
 }
 `;
@@ -418,7 +441,7 @@ delete_option('aitm_pilot_settings');
 wp_clear_scheduled_hook('aitm_flush_queue_event');
 `;
 
-  const readme = `AI Traffic Monitor — WordPress Pilot (v1.0.0)
+  const readme = `AI Traffic Monitor — WordPress Pilot (v1.0.1)
 Домен: ${cfg.domain}
 Endpoint: ${cfg.ingestUrl}
 
@@ -429,6 +452,14 @@ Endpoint: ${cfg.ingestUrl}
 4. Вставьте API Key и Signing Secret (выданные при создании сайта в SEO-Аудит).
    Endpoint URL и Public Token уже предзаполнены.
 5. Нажмите «Сохранить настройки», затем «Проверить соединение».
+
+ВРЕМЕННАЯ ДИАГНОСТИКА GROK:
+Обновите плагин через загрузку ZIP с заменой установленной версии, не удаляя его (удаление стирает настройки).
+В Настройки -> AI Traffic Monitor нажмите «Включить на 15 минут» в блоке временного журнала.
+Повторите чтение сайта в Grok, обновите страницу настроек и скачайте журнал CSV.
+Журнал ограничен 100 публичными GET/HEAD-запросами и удаляется через час после запуска.
+IP, query-параметры, cookies и ключи не сохраняются; записи остаются только в WordPress и не попадают в статистику ИИ.
+Если запрос не дошёл до PHP из-за кэша или блокировки, он не появится; время и User-Agent сами по себе не доказывают визит Grok.
 
 СВЕРКА С СЕРВЕРНЫМ ACCESS.LOG (РЕКОМЕНДУЕТСЯ НА ПИЛОТЕ):
 Nginx / Apache (подсчёт хитов AI-ботов за сутки):
