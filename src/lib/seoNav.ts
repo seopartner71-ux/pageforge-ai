@@ -2,6 +2,7 @@ import {
   Search, ShieldAlert, Target, Code2, Zap, Smartphone, Gauge, MapPin,
   Network, PenSquare, FileText, Brain,
   Sparkles, Radar, Mic,
+  BookOpen,
   Link2,
   Users, BarChart3, History as HistoryIcon,
 } from 'lucide-react';
@@ -36,6 +37,7 @@ export const SEO_SECTIONS: SeoSection[] = [
     label: 'AI Search',
     items: [
       { label: 'GEO Audit', path: '/geo-audit', icon: Sparkles },
+      { label: 'AI Knowledge Profile', path: '/ai-knowledge-profile', icon: BookOpen },
       { label: 'Видимость в ИИ-ответах', path: '/ai-visibility', icon: Radar },
       { label: 'Видимость в ответах Алисы', path: '/alice-visibility', icon: Mic },
     ],

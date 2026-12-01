@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   Search, Sparkles, Target, Code2, Link2, Zap, Smartphone, History as HistoryIcon,
   Users, BarChart3, Network, PenSquare, FileText, ShieldCheck, Gauge, MapPin, Activity,
+  BookOpen,
 } from 'lucide-react';
 
 type Tool = {
@@ -29,6 +30,7 @@ const GROUPS: Group[] = [
       { label: 'Аудит перелинковки', path: '/internal-link-audit', icon: Network, desc: 'Сироты, вес страниц, анкоры, ТЗ на правки' },
       { label: 'Аудит карточки ЯБ', path: '/yandex-business-audit', icon: MapPin, desc: 'Разбор скриншотов карточки Яндекс Бизнеса, вывод ИИ и отчёт Word' },
       { label: 'AI-трафик (WordPress)', path: '/ai-traffic', icon: Activity, desc: 'Учёт AI-ботов, проверка CIDR, переходы из нейросетей и отчёты' },
+      { label: 'AI Knowledge Profile', path: '/ai-knowledge-profile', icon: BookOpen, desc: 'База знаний о компании: факты, каталог, LLM Info HTML, llms.txt и ai-info.json' },
     ],
   },
   {

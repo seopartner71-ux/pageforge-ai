@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   Search, Sparkles, Target, Code2, Link2, Zap, Smartphone, History as HistoryIcon,
   Users, BarChart3, Network, PenSquare, FileText, ShieldCheck, Gauge, Radar, Mic,
+  BookOpen,
 } from 'lucide-react';
 
 type Tool = { label: string; path: string; icon: any; desc: string };
@@ -16,6 +17,7 @@ const GROUPS: Group[] = [
     tools: [
       { label: 'On-page страницы', path: '/dashboard', icon: Search, desc: 'TF-IDF, конкуренты ТОП-10, технический on-page' },
       { label: 'GEO Audit', path: '/geo-audit', icon: Sparkles, desc: '41 фактор готовности к AI-поиску' },
+      { label: 'AI Knowledge Profile', path: '/ai-knowledge-profile', icon: BookOpen, desc: 'База знаний о компании для AI-поиска: LLM Info, llms.txt, ai-info.json' },
       { label: 'Видимость в ИИ ответах', path: '/ai-visibility', icon: Radar, desc: 'Упоминания бренда в ответах LLM' },
       { label: 'Видимость в ответах Алисы', path: '/alice-visibility', icon: Mic, desc: 'Видимость в ответах Яндекс.Алисы' },
       { label: 'Коммерческие факторы', path: '/eeat-audit', icon: Target, desc: 'E-E-A-T и сигналы доверия' },

@@ -1911,6 +1911,558 @@ export type Database = {
         }
         Relationships: []
       }
+      knowledge_documents: {
+        Row: {
+          content: string
+          content_hash: string
+          doc_type: string
+          generated_at: string
+          id: string
+          meta: NonNullable<Json>
+          profile_id: string
+          updated_at: string
+          user_id: string
+          version_number: number
+        }
+        ComputedFields: never
+        Insert: {
+          content: string
+          content_hash: string
+          doc_type: string
+          generated_at?: string
+          id?: string
+          meta?: NonNullable<Json>
+          profile_id: string
+          updated_at?: string
+          user_id: string
+          version_number?: number
+        }
+        Update: {
+          content?: string
+          content_hash?: string
+          doc_type?: string
+          generated_at?: string
+          id?: string
+          meta?: NonNullable<Json>
+          profile_id?: string
+          updated_at?: string
+          user_id?: string
+          version_number?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "knowledge_documents_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      knowledge_entities: {
+        Row: {
+          alt_names: string[]
+          brand_name: string
+          created_at: string
+          description: string
+          en_variants: string[]
+          entity_type: string
+          geography: string
+          id: string
+          industry: string
+          official_name: string
+          official_url: string
+          profile_id: string
+          role: string
+          ru_variants: string[]
+          social_links: NonNullable<Json>
+          sort_order: number
+          transliteration: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          alt_names?: string[]
+          brand_name?: string
+          created_at?: string
+          description?: string
+          en_variants?: string[]
+          entity_type?: string
+          geography?: string
+          id?: string
+          industry?: string
+          official_name: string
+          official_url?: string
+          profile_id: string
+          role?: string
+          ru_variants?: string[]
+          social_links?: NonNullable<Json>
+          sort_order?: number
+          transliteration?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          alt_names?: string[]
+          brand_name?: string
+          created_at?: string
+          description?: string
+          en_variants?: string[]
+          entity_type?: string
+          geography?: string
+          id?: string
+          industry?: string
+          official_name?: string
+          official_url?: string
+          profile_id?: string
+          role?: string
+          ru_variants?: string[]
+          social_links?: NonNullable<Json>
+          sort_order?: number
+          transliteration?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "knowledge_entities_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      knowledge_facts: {
+        Row: {
+          category: string
+          comment: string
+          confirmed_at: string | null
+          created_at: string
+          id: string
+          last_updated_at: string
+          profile_id: string
+          source_id: string | null
+          source_name: string
+          source_url: string
+          statement: string
+          updated_at: string
+          user_id: string
+          verification_status: string
+        }
+        ComputedFields: never
+        Insert: {
+          category?: string
+          comment?: string
+          confirmed_at?: string | null
+          created_at?: string
+          id?: string
+          last_updated_at?: string
+          profile_id: string
+          source_id?: string | null
+          source_name?: string
+          source_url?: string
+          statement: string
+          updated_at?: string
+          user_id: string
+          verification_status?: string
+        }
+        Update: {
+          category?: string
+          comment?: string
+          confirmed_at?: string | null
+          created_at?: string
+          id?: string
+          last_updated_at?: string
+          profile_id?: string
+          source_id?: string | null
+          source_name?: string
+          source_url?: string
+          statement?: string
+          updated_at?: string
+          user_id?: string
+          verification_status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "knowledge_facts_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "knowledge_facts_source_id_fkey"
+            columns: ["source_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_sources"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      knowledge_faqs: {
+        Row: {
+          answer: string
+          created_at: string
+          id: string
+          is_ai_generated: boolean
+          profile_id: string
+          question: string
+          sort_order: number
+          source_urls: string[]
+          topic_key: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          answer: string
+          created_at?: string
+          id?: string
+          is_ai_generated?: boolean
+          profile_id: string
+          question: string
+          sort_order?: number
+          source_urls?: string[]
+          topic_key?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          answer?: string
+          created_at?: string
+          id?: string
+          is_ai_generated?: boolean
+          profile_id?: string
+          question?: string
+          sort_order?: number
+          source_urls?: string[]
+          topic_key?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "knowledge_faqs_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      knowledge_products: {
+        Row: {
+          created_at: string
+          description: string
+          id: string
+          is_category: boolean
+          name: string
+          page_url: string
+          parent_id: string | null
+          price_text: string
+          profile_id: string
+          purpose: string
+          sort_order: number
+          specs: NonNullable<Json>
+          tech_params: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          description?: string
+          id?: string
+          is_category?: boolean
+          name: string
+          page_url?: string
+          parent_id?: string | null
+          price_text?: string
+          profile_id: string
+          purpose?: string
+          sort_order?: number
+          specs?: NonNullable<Json>
+          tech_params?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          description?: string
+          id?: string
+          is_category?: boolean
+          name?: string
+          page_url?: string
+          parent_id?: string | null
+          price_text?: string
+          profile_id?: string
+          purpose?: string
+          sort_order?: number
+          specs?: NonNullable<Json>
+          tech_params?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "knowledge_products_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "knowledge_products_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      knowledge_profiles: {
+        Row: {
+          business: NonNullable<Json>
+          company_brand: NonNullable<Json>
+          created_at: string
+          current_version: number
+          disambiguation: NonNullable<Json>
+          domain: string
+          expertise: NonNullable<Json>
+          geography: NonNullable<Json>
+          id: string
+          identity: NonNullable<Json>
+          last_analyzed_at: string | null
+          name: string
+          pending_proposals: NonNullable<Json>
+          project_id: string | null
+          publication_status: string
+          site_url: string
+          status: string
+          technical: NonNullable<Json>
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          business?: NonNullable<Json>
+          company_brand?: NonNullable<Json>
+          created_at?: string
+          current_version?: number
+          disambiguation?: NonNullable<Json>
+          domain?: string
+          expertise?: NonNullable<Json>
+          geography?: NonNullable<Json>
+          id?: string
+          identity?: NonNullable<Json>
+          last_analyzed_at?: string | null
+          name: string
+          pending_proposals?: NonNullable<Json>
+          project_id?: string | null
+          publication_status?: string
+          site_url?: string
+          status?: string
+          technical?: NonNullable<Json>
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          business?: NonNullable<Json>
+          company_brand?: NonNullable<Json>
+          created_at?: string
+          current_version?: number
+          disambiguation?: NonNullable<Json>
+          domain?: string
+          expertise?: NonNullable<Json>
+          geography?: NonNullable<Json>
+          id?: string
+          identity?: NonNullable<Json>
+          last_analyzed_at?: string | null
+          name?: string
+          pending_proposals?: NonNullable<Json>
+          project_id?: string | null
+          publication_status?: string
+          site_url?: string
+          status?: string
+          technical?: NonNullable<Json>
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "knowledge_profiles_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      knowledge_services: {
+        Row: {
+          created_at: string
+          description: string
+          id: string
+          is_category: boolean
+          name: string
+          page_url: string
+          parent_id: string | null
+          price_text: string
+          profile_id: string
+          purpose: string
+          sort_order: number
+          specs: NonNullable<Json>
+          tech_params: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          description?: string
+          id?: string
+          is_category?: boolean
+          name: string
+          page_url?: string
+          parent_id?: string | null
+          price_text?: string
+          profile_id: string
+          purpose?: string
+          sort_order?: number
+          specs?: NonNullable<Json>
+          tech_params?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          description?: string
+          id?: string
+          is_category?: boolean
+          name?: string
+          page_url?: string
+          parent_id?: string | null
+          price_text?: string
+          profile_id?: string
+          purpose?: string
+          sort_order?: number
+          specs?: NonNullable<Json>
+          tech_params?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "knowledge_services_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_services"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "knowledge_services_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      knowledge_sources: {
+        Row: {
+          created_at: string
+          description: string
+          discovered_at: string
+          freshness_status: string
+          id: string
+          profile_id: string
+          source_type: string
+          title: string
+          updated_at: string
+          url: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          description?: string
+          discovered_at?: string
+          freshness_status?: string
+          id?: string
+          profile_id: string
+          source_type?: string
+          title?: string
+          updated_at?: string
+          url: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          description?: string
+          discovered_at?: string
+          freshness_status?: string
+          id?: string
+          profile_id?: string
+          source_type?: string
+          title?: string
+          updated_at?: string
+          url?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "knowledge_sources_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      knowledge_versions: {
+        Row: {
+          author_email: string
+          change_summary: string
+          created_at: string
+          id: string
+          profile_id: string
+          snapshot: NonNullable<Json>
+          user_id: string
+          version_number: number
+        }
+        ComputedFields: never
+        Insert: {
+          author_email?: string
+          change_summary?: string
+          created_at?: string
+          id?: string
+          profile_id: string
+          snapshot?: NonNullable<Json>
+          user_id: string
+          version_number: number
+        }
+        Update: {
+          author_email?: string
+          change_summary?: string
+          created_at?: string
+          id?: string
+          profile_id?: string
+          snapshot?: NonNullable<Json>
+          user_id?: string
+          version_number?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "knowledge_versions_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       link_audits: {
         Row: {
           ai_markdown: string | null

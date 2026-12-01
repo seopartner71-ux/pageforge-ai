@@ -46,6 +46,7 @@ const StaffHubPage = lazy(() => import('./pages/StaffHubPage.tsx'));
 const AiVisibilityPage = lazy(() => import('./pages/AiVisibilityPage.tsx'));
 const AliceVisibilityPage = lazy(() => import('./pages/AliceVisibilityPage.tsx'));
 const AiTrafficPage = lazy(() => import('./pages/AiTrafficPage.tsx'));
+const AiKnowledgeProfilePage = lazy(() => import('./pages/AiKnowledgeProfilePage.tsx'));
 const ProjectsPage = lazy(() => import('./pages/ProjectsPage.tsx'));
 const SeoDashboardPage = lazy(() => import('./pages/SeoDashboardPage.tsx'));
 const AdsOverviewPage = lazy(() => import('./pages/AdsOverviewPage.tsx'));
@@ -226,6 +227,7 @@ const App = () => (
                   <Route path="/ai-visibility" element={<AiVisibilityPage />} />
                   <Route path="/alice-visibility" element={<AliceVisibilityPage />} />
                   <Route path="/ai-traffic" element={<AiTrafficPage />} />
+                  <Route path="/ai-knowledge-profile" element={<AiKnowledgeProfilePage />} />
                   <Route path="/projects" element={<ProjectsPage />} />
                 </Route>
                 <Route element={<AdminGate><AppLayout /></AdminGate>}>

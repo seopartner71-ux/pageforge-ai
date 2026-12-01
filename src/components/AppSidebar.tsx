@@ -71,6 +71,7 @@ const PREFETCH: Record<string, () => Promise<unknown>> = {
   '/ai-visibility': () => import('@/pages/AiVisibilityPage'),
   '/alice-visibility': () => import('@/pages/AliceVisibilityPage'),
   '/ai-traffic': () => import('@/pages/AiTrafficPage'),
+  '/ai-knowledge-profile': () => import('@/pages/AiKnowledgeProfilePage'),
   '/projects': () => import('@/pages/ProjectsPage'),
   '/seo': () => import('@/pages/SeoDashboardPage'),
 };
@@ -123,6 +124,7 @@ const EN_LABELS: Record<string, string> = {
   "Интент запросов": "Search intent",
   "Видимость в ИИ-ответах": "AI search visibility",
   "Видимость в ответах Алисы": "Alice search visibility",
+  "AI Knowledge Profile": "AI Knowledge Profile",
   "Ссылки": "Links",
   "Ссылочный аудит": "Backlink audit",
   "Аудит перелинковки": "Internal link audit",
