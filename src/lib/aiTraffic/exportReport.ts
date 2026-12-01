@@ -8,6 +8,7 @@ import {
   Paragraph,
   Table,
   TableRow,
+  TabStopType,
   TextRun,
   WidthType,
 } from 'docx';
@@ -116,7 +117,7 @@ export function exportEventsCsv(site: AiTrafficSite, events: AiTrafficEventRow[]
   const csv = '\uFEFF' + [headers, ...rows].map((r) => r.map(csvEscape).join(';')).join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const dateTag = new Date().toISOString().slice(0, 10);
-  saveAs(blob, `ai-traffic-events-${site.domain}-${dateTag}.csv`);
+  saveAs(blob, `sistemnoe-seo-events-${site.domain}-${dateTag}.csv`);
 }
 
 function headerRow(labels: string[], widths: number[]): TableRow {
@@ -206,7 +207,7 @@ export async function exportAiTrafficDocx(params: {
       spacing: { after: 80 },
       children: [
         new TextRun({
-          text: 'AI TRAFFIC MONITOR · ОТЧЁТ ПО AI-БОТАМ И ПЕРЕХОДАМ',
+          text: 'СИСТЕМНОЕ SEO · ОТЧЁТ ПО AI-БОТАМ И ПЕРЕХОДАМ',
           bold: true,
           size: 18,
           color: C.accent,
@@ -467,7 +468,7 @@ export async function exportAiTrafficDocx(params: {
                 alignment: AlignmentType.RIGHT,
                 children: [
                   new TextRun({
-                    text: `AI Traffic Monitor · ${site.domain} · ${dateStr}`,
+                    text: `Системное SEO · ${site.domain} · ${dateStr}`,
                     size: 16,
                     color: C.muted,
                     font: FONT,
@@ -481,8 +482,10 @@ export async function exportAiTrafficDocx(params: {
           default: new Footer({
             children: [
               new Paragraph({
-                alignment: AlignmentType.RIGHT,
+                tabStops: [{ type: TabStopType.RIGHT, position: PAGE_W }],
                 children: [
+                  new TextRun({ text: 'Системное SEO', size: 16, color: C.muted, font: FONT }),
+                  new TextRun({ text: '\t', size: 16, color: C.muted, font: FONT }),
                   new TextRun({ text: 'Стр. ', size: 16, color: C.muted, font: FONT }),
                   new TextRun({ children: [PageNumber.CURRENT], size: 16, color: C.muted, font: FONT }),
                 ],
@@ -497,5 +500,5 @@ export async function exportAiTrafficDocx(params: {
 
   const blob = await Packer.toBlob(doc);
   const dateTag = new Date().toISOString().slice(0, 10);
-  saveAs(blob, `ai-traffic-report-${site.domain}-${dateTag}.docx`);
+  saveAs(blob, `sistemnoe-seo-report-${site.domain}-${dateTag}.docx`);
 }

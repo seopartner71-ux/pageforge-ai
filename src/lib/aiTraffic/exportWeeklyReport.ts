@@ -8,6 +8,7 @@ import {
   Paragraph,
   Table,
   TableRow,
+  TabStopType,
   TextRun,
   WidthType,
 } from 'docx';
@@ -217,7 +218,7 @@ export async function exportAiTrafficWeeklyDocx(report: AiTrafficWeeklyReportRow
     new Paragraph({
       spacing: { after: 80 },
       children: [
-        new TextRun({ text: 'AI TRAFFIC MONITOR · НЕДЕЛЬНЫЙ ОТЧЁТ', bold: true, size: 18, color: C.accent, font: FONT }),
+        new TextRun({ text: 'СИСТЕМНОЕ SEO · НЕДЕЛЬНЫЙ ОТЧЁТ', bold: true, size: 18, color: C.accent, font: FONT }),
       ],
     }),
     new Paragraph({
@@ -337,7 +338,7 @@ export async function exportAiTrafficWeeklyDocx(report: AiTrafficWeeklyReportRow
                 alignment: AlignmentType.RIGHT,
                 children: [
                   new TextRun({
-                    text: `AI Traffic Monitor · ${snap.site.domain} · ${weekLabel}`,
+                    text: `Системное SEO · ${snap.site.domain} · ${weekLabel}`,
                     size: 16,
                     color: C.muted,
                     font: FONT,
@@ -351,8 +352,10 @@ export async function exportAiTrafficWeeklyDocx(report: AiTrafficWeeklyReportRow
           default: new Footer({
             children: [
               new Paragraph({
-                alignment: AlignmentType.RIGHT,
+                tabStops: [{ type: TabStopType.RIGHT, position: PAGE_W }],
                 children: [
+                  new TextRun({ text: 'Системное SEO', size: 16, color: C.muted, font: FONT }),
+                  new TextRun({ text: '\t', size: 16, color: C.muted, font: FONT }),
                   new TextRun({ text: 'Стр. ', size: 16, color: C.muted, font: FONT }),
                   new TextRun({ children: [PageNumber.CURRENT], size: 16, color: C.muted, font: FONT }),
                 ],
@@ -366,7 +369,7 @@ export async function exportAiTrafficWeeklyDocx(report: AiTrafficWeeklyReportRow
   });
 
   const blob = await Packer.toBlob(doc);
-  saveAs(blob, `ai-traffic-weekly-${snap.site.domain}-${snap.week.week_start}.docx`);
+  saveAs(blob, `sistemnoe-seo-weekly-${snap.site.domain}-${snap.week.week_start}.docx`);
 }
 
 export function exportAiTrafficWeeklyCsv(report: AiTrafficWeeklyReportRow) {
@@ -410,7 +413,7 @@ export function exportAiTrafficWeeklyCsv(report: AiTrafficWeeklyReportRow) {
   const csv =
     '\uFEFF' +
     rows.map((r) => r.map((c) => (/[",;\n\r]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(';')).join('\r\n');
-  saveAs(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), `ai-traffic-weekly-${snap.site.domain}-${snap.week.week_start}.csv`);
+  saveAs(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), `sistemnoe-seo-weekly-${snap.site.domain}-${snap.week.week_start}.csv`);
 }
 
 export { formatIsoDate, formatWeekRange };

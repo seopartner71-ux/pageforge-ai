@@ -396,3 +396,40 @@ export function validateWeeklyNarrative(
     caveats: (narrative.caveats ?? []).map((c) => String(c).trim()).filter(Boolean),
   };
 }
+
+// ---------------------------------------------------------------------------
+// Client-facing branding
+// ---------------------------------------------------------------------------
+
+/** Client reports are signed with the agency brand, never with the tool name. */
+export const REPORT_BRAND = "Системное SEO";
+
+const SERVICE_NAME_RE = /AI\s*Traffic\s*Monitor|AITM/gi;
+
+function brandText(value: unknown): string {
+  return String(value ?? "")
+    .replace(SERVICE_NAME_RE, REPORT_BRAND)
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
+
+/**
+ * Rewrites any mention of the internal service name in the AI narrative to the
+ * client-facing brand, so a generated report can never be signed by the tool.
+ */
+export function sanitizeWeeklyNarrativeBrand(narrative: WeeklyNarrative): WeeklyNarrative {
+  return {
+    executive_summary: brandText(narrative.executive_summary),
+    week_over_week: brandText(narrative.week_over_week),
+    bot_access_assessment: brandText(narrative.bot_access_assessment),
+    referral_performance: brandText(narrative.referral_performance),
+    data_quality_assessment: brandText(narrative.data_quality_assessment),
+    recommendations: (narrative.recommendations ?? []).map((rec) => ({
+      ...rec,
+      title: brandText(rec.title),
+      evidence: brandText(rec.evidence),
+      action: brandText(rec.action),
+    })),
+    caveats: (narrative.caveats ?? []).map(brandText).filter(Boolean),
+  };
+}

@@ -13,6 +13,7 @@ import {
   isoWeekStart,
   previousWeekStart,
   resolveWeekRange,
+  sanitizeWeeklyNarrativeBrand,
   summarizeDelivery,
   validateWeeklyNarrative,
   wowDelta,
@@ -70,7 +71,8 @@ const INSTRUCTIONS = `Ты — ведущий технический SEO/GEO-а�
 5. Строго разделяй AI-ботов (включая user_triggered_fetch вроде ChatGPT-User и Perplexity-User) и реальные человеческие переходы (ai_referral). Ни то, ни другое не выдавай за «посетителей» или «рост трафика».
 6. Оцени качество данных: покрытие недели днями с данными, дубликаты и отказы в разделе delivery, долю verified и suspicious. Если неделя неполная (days_elapsed < 7), прямо скажи, что сравнение с предыдущей неделей ограничено.
 7. recommendations — конкретные действия на следующую неделю: не более 6, приоритеты P1/P2/P3, evidence только из фактов JSON.
-8. Пиши на русском языке, деловым тоном, без воды и без обещаний роста позиций.`;
+8. Пиши на русском языке, деловым тоном, без воды и без обещаний роста позиций.
+9. Отчёт для клиента подписывается «Системное SEO». Не упоминай названия инструментов, сервисов и плагинов (в том числе AI Traffic Monitor): клиенту виден только бренд «Системное SEO».`;
 
 function json(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), {
@@ -237,7 +239,7 @@ Deno.serve(async (req) => {
         input: [
           {
             role: "user",
-            content: `Сформируй недельный клиентский отчёт AI Traffic Monitor за ${range.weekStart} — ${range.weekEnd} (${range.daysElapsed} дн. с данными: ${totals.activeDays}) на основе реальных измерений:\n${JSON.stringify(metricsSnapshot)}`,
+            content: `Сформируй недельный клиентский отчёт за ${range.weekStart} — ${range.weekEnd} (${range.daysElapsed} дн. с данными: ${totals.activeDays}) на основе реальных измерений:\n${JSON.stringify(metricsSnapshot)}`,
           },
         ],
         text: {
@@ -263,7 +265,7 @@ Deno.serve(async (req) => {
 
     const parsed = JSON.parse(outputText.trim()) as WeeklyNarrative;
     const knownPaths = new Set<string>([...pages.map((p) => p.urlPath)]);
-    const narrative = validateWeeklyNarrative(parsed, knownPaths);
+    const narrative = sanitizeWeeklyNarrativeBrand(validateWeeklyNarrative(parsed, knownPaths));
 
     const { data: saved, error: saveError } = await admin
       .from("ai_traffic_weekly_reports")

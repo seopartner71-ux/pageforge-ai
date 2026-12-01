@@ -10,6 +10,7 @@ import {
   isoWeekStart,
   previousWeekStart,
   resolveWeekRange,
+  sanitizeWeeklyNarrativeBrand,
   summarizeDelivery,
   validateWeeklyNarrative,
   wowDelta,
@@ -220,5 +221,42 @@ describe('validateWeeklyNarrative', () => {
 
   it('trims empty caveats', () => {
     expect(validateWeeklyNarrative(base, known).caveats).toEqual(['ok']);
+  });
+});
+
+describe('sanitizeWeeklyNarrativeBrand', () => {
+  const narrative: WeeklyNarrative = {
+    executive_summary: 'AI Traffic Monitor зафиксировал 4 обращения ботов.',
+    week_over_week: 'По данным AITM рост на 4 обращения.',
+    bot_access_assessment: 'b',
+    referral_performance: 'r',
+    data_quality_assessment: 'd',
+    recommendations: [
+      {
+        priority: 'P1',
+        title: 'Открыть AI Traffic Monitor',
+        evidence: 'AITM показывает 2 перехода',
+        action: 'Проверить настройки AI traffic monitor',
+        url_path: '/uslugi',
+      },
+    ],
+    caveats: ['Данные AI Traffic Monitor неполные', '  '],
+  };
+
+  it('replaces the service name with the client brand in every text field', () => {
+    const out = sanitizeWeeklyNarrativeBrand(narrative);
+    expect(out.executive_summary).toBe('Системное SEO зафиксировал 4 обращения ботов.');
+    expect(out.week_over_week).toBe('По данным Системное SEO рост на 4 обращения.');
+    expect(out.recommendations[0].title).toBe('Открыть Системное SEO');
+    expect(out.recommendations[0].evidence).toBe('Системное SEO показывает 2 перехода');
+    expect(out.recommendations[0].action).toBe('Проверить настройки Системное SEO');
+    expect(out.caveats).toEqual(['Данные Системное SEO неполные']);
+  });
+
+  it('keeps numbers, urls and fields without the service name untouched', () => {
+    const out = sanitizeWeeklyNarrativeBrand(narrative);
+    expect(out.bot_access_assessment).toBe('b');
+    expect(out.recommendations[0].url_path).toBe('/uslugi');
+    expect(out.recommendations[0].priority).toBe('P1');
   });
 });
