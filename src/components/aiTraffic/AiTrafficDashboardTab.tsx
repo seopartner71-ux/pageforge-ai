@@ -186,6 +186,7 @@ export function AiTrafficDashboardTab({ site, dailyStats, periodDays, onGoToSetu
               <XAxis dataKey="date" tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} />
               <YAxis tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} allowDecimals={false} />
               <Tooltip
+                cursor={false}
                 contentStyle={{
                   backgroundColor: 'hsl(var(--card))',
                   border: '1px solid hsl(var(--border))',
@@ -194,8 +195,8 @@ export function AiTrafficDashboardTab({ site, dailyStats, periodDays, onGoToSetu
                 }}
               />
               <Legend wrapperStyle={{ fontSize: 12 }} />
-              <Bar dataKey="bots" name="AI-боты" fill="#3B82F6" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="referrals" name="AI-переходы людей" fill="#10B981" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="bots" name="AI-боты" fill="hsl(var(--primary))" maxBarSize={48} radius={[4, 4, 0, 0]} />
+              <Bar dataKey="referrals" name="AI-переходы людей" fill="hsl(var(--success))" maxBarSize={48} radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
