@@ -53,7 +53,7 @@ export function generateWpPluginPhp(cfg: WpPluginConfig): string {
 /**
  * Plugin Name: AI Traffic Monitor (WordPress Pilot)
  * Description: Локальная очередь и пакетная отправка обращений AI-ботов и AI-переходов с HMAC-подписью.
- * Version: 1.0.2
+ * Version: 1.0.3
  * Author: Системное SEO
  * Requires PHP: 7.4
  */
@@ -62,7 +62,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('AITM_VERSION', '1.0.2');
+define('AITM_VERSION', '1.0.3');
 define('AITM_OPTION_KEY', 'aitm_pilot_settings');
 define('AITM_MAX_QUEUE_ROWS', 2000);
 define('AITM_BATCH_SIZE', 100);
@@ -131,20 +131,53 @@ function aitm_get_settings() {
     return is_array($saved) ? array_merge($defaults, $saved) : $defaults;
 }
 
-function aitm_is_relevant_request($ua, $referer, $utm_source) {
+function aitm_is_ai_bot_ua($ua) {
     $bot_regex = '/(GPTBot|OAI-SearchBot|ChatGPT-User|PerplexityBot|Perplexity-User|ClaudeBot|Claude-SearchBot|Claude-User|Claude-Web|anthropic-ai|Google-Extended|Applebot-Extended|Bytespider|meta-externalagent|Meta-ExternalFetcher|FacebookBot|Amazonbot|DeepSeekBot|YandexAdditional)/i';
-    if ($ua && preg_match($bot_regex, $ua)) {
-        return true;
-    }
+    return $ua && preg_match($bot_regex, $ua);
+}
+
+function aitm_is_ai_referral($referer, $utm_source) {
     $ref_regex = '/(chatgpt\\.com|chat\\.openai\\.com|perplexity\\.ai|claude\\.ai|gemini\\.google\\.com|copilot\\.microsoft\\.com|deepseek\\.com|grok\\.com|(?:^|\\.|\\/)x\\.ai(?:\\/|$)|you\\.com|alice\\.yandex\\.ru)/i';
     if ($referer && preg_match($ref_regex, $referer)) {
         return true;
     }
     $utm_regex = '/(chatgpt|openai|perplexity|claude|gemini|copilot|deepseek|grok|alice|neuro)/i';
-    if ($utm_source && preg_match($utm_regex, $utm_source)) {
-        return true;
+    return $utm_source && preg_match($utm_regex, $utm_source);
+}
+
+function aitm_is_relevant_request($ua, $referer, $utm_source) {
+    return aitm_is_ai_bot_ua($ua) || aitm_is_ai_referral($referer, $utm_source);
+}
+
+function aitm_enqueue_event($event) {
+    global $wpdb;
+    $table = aitm_table_name();
+    $wpdb->insert($table, [
+        'event_id' => $event['event_id'],
+        'payload' => wp_json_encode($event),
+        'created_at' => current_time('mysql', true),
+    ]);
+    // Cap local queue size to protect site DB
+    $count = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table}");
+    if ($count > AITM_MAX_QUEUE_ROWS) {
+        $excess = $count - AITM_MAX_QUEUE_ROWS;
+        $wpdb->query($wpdb->prepare("DELETE FROM {$table} ORDER BY id ASC LIMIT %d", $excess));
     }
-    return false;
+}
+
+// Local list of the last AI referrals the site itself received (no IP, shown only in WP admin)
+function aitm_remember_hit($path, $referrer, $utm_source, $is_test, $status) {
+    $list = get_option('aitm_recent_hits', []);
+    if (!is_array($list)) $list = [];
+    $host = $referrer ? (string) parse_url($referrer, PHP_URL_HOST) : '';
+    array_unshift($list, [
+        'at' => current_time('mysql'),
+        'path' => substr($path, 0, 200),
+        'source' => $host ?: ($utm_source ? 'utm_source=' . substr($utm_source, 0, 60) : ''),
+        'test' => $is_test ? 1 : 0,
+        'status' => substr($status, 0, 160),
+    ]);
+    update_option('aitm_recent_hits', array_slice($list, 0, 10), false);
 }
 
 function aitm_client_ip() {
@@ -200,6 +233,10 @@ add_action('shutdown', function () {
     if (empty($settings['api_key']) || empty($settings['signing_secret'])) {
         return;
     }
+    // Human AI referrals are recorded by the JS relay (works even behind page cache); avoid double counting
+    if (!aitm_is_ai_bot_ua($ua) && !empty($settings['enable_js'])) {
+        return;
+    }
 
     $status = http_response_code();
     if (!$status || $status < 100) {
@@ -227,20 +264,7 @@ add_action('shutdown', function () {
         'response_ms' => max(0, $elapsed_ms),
     ];
 
-    global $wpdb;
-    $table = aitm_table_name();
-    $wpdb->insert($table, [
-        'event_id' => $event_id,
-        'payload' => wp_json_encode($event),
-        'created_at' => current_time('mysql', true),
-    ]);
-
-    // Cap local queue size to protect site DB
-    $count = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table}");
-    if ($count > AITM_MAX_QUEUE_ROWS) {
-        $excess = $count - AITM_MAX_QUEUE_ROWS;
-        $wpdb->query($wpdb->prepare("DELETE FROM {$table} ORDER BY id ASC LIMIT %d", $excess));
-    }
+    aitm_enqueue_event($event);
 }, 999);
 
 function aitm_send_batch($is_heartbeat = false) {
@@ -326,7 +350,72 @@ add_action('aitm_flush_queue_event', function () {
     aitm_send_batch(false);
 });
 
-// Optional lightweight JS tracker for human AI referrals only
+// Same-origin relay: the browser sends to this site (no CORS, works where the analytics host is unreachable),
+// WordPress forwards the event with the HMAC-signed batch.
+add_action('rest_api_init', function () {
+    register_rest_route('aitm/v1', '/hit', [
+        'methods' => 'POST',
+        'permission_callback' => '__return_true',
+        'callback' => 'aitm_rest_hit',
+    ]);
+});
+
+function aitm_rest_hit($request) {
+    $settings = aitm_get_settings();
+    if (empty($settings['enable_js'])) {
+        return new WP_REST_Response(['ok' => false, 'reason' => 'js_disabled'], 200);
+    }
+    if (empty($settings['api_key']) || empty($settings['signing_secret'])) {
+        return new WP_REST_Response(['ok' => false, 'reason' => 'not_configured'], 200);
+    }
+    $data = json_decode((string) $request->get_body(), true);
+    if (!is_array($data)) {
+        return new WP_REST_Response(['ok' => false, 'reason' => 'bad_body'], 400);
+    }
+    $rl = (int) get_transient('aitm_rl');
+    if ($rl > 120) {
+        return new WP_REST_Response(['ok' => false, 'reason' => 'rate_limited'], 429);
+    }
+    set_transient('aitm_rl', $rl + 1, 60);
+
+    $is_test = !empty($data['test']);
+    $referrer = isset($data['referrer']) ? substr(wp_strip_all_tags((string) $data['referrer']), 0, 1000) : '';
+    $utm_source = isset($data['utm_source']) ? substr(sanitize_text_field((string) $data['utm_source']), 0, 200) : '';
+    if ($is_test) {
+        // Self-test from WP admin: simulated Grok referral, stored as is_test and excluded from statistics
+        $referrer = 'https://grok.com/';
+        $utm_source = '';
+    }
+    if (!aitm_is_ai_referral($referrer, $utm_source)) {
+        return new WP_REST_Response(['ok' => false, 'reason' => 'not_ai_referral'], 200);
+    }
+    $event_id = preg_replace('/[^a-zA-Z0-9\-]/', '', (string) ($data['event_id'] ?? ''));
+    if (strlen($event_id) < 8) {
+        $event_id = wp_generate_uuid4();
+    }
+    $path = parse_url((string) ($data['url_path'] ?? '/'), PHP_URL_PATH);
+    if (!$path) $path = '/';
+    $event = [
+        'event_id' => substr($event_id, 0, 120),
+        'occurred_at' => gmdate('c'),
+        'url_path' => substr($path, 0, 500),
+        'http_status' => 200,
+        'request_method' => 'GET',
+        'user_agent' => isset($_SERVER['HTTP_USER_AGENT']) ? substr((string) $_SERVER['HTTP_USER_AGENT'], 0, 512) : '',
+        'client_ip' => aitm_client_ip(),
+        'referrer' => $referrer ?: null,
+        'utm_source' => $utm_source ?: null,
+        'utm_medium' => isset($data['utm_medium']) ? substr(sanitize_text_field((string) $data['utm_medium']), 0, 200) : null,
+        'utm_campaign' => isset($data['utm_campaign']) ? substr(sanitize_text_field((string) $data['utm_campaign']), 0, 200) : null,
+        'is_test' => $is_test,
+    ];
+    aitm_enqueue_event($event);
+    $res = aitm_send_batch(false);
+    aitm_remember_hit($path, $referrer, $utm_source, $is_test, $res['message']);
+    return new WP_REST_Response(['ok' => true, 'sent' => (bool) $res['ok'], 'message' => $res['message']], 200);
+}
+
+// Lightweight JS tracker for human AI referrals only
 add_action('wp_footer', function () {
     if (is_admin()) {
         return;
@@ -335,9 +424,12 @@ add_action('wp_footer', function () {
     if (empty($settings['enable_js']) || empty($settings['public_token']) || empty($settings['ingest_url'])) {
         return;
     }
-    $url = esc_js($settings['ingest_url']);
-    $token = esc_js($settings['public_token']);
-    echo "<script>(function(){try{var r=document.referrer||'',q=new URLSearchParams(location.search),u=(q.get('utm_source')||'').toLowerCase();var ok=/(chatgpt\\.com|chat\\.openai\\.com|perplexity\\.ai|claude\\.ai|gemini\\.google\\.com|copilot\\.microsoft\\.com|deepseek\\.com|grok\\.com|(?:^|\\.|\\/)x\\.ai(?:\\/|$)|you\\.com|alice\\.yandex\\.ru)/i.test(r)||/(chatgpt|openai|perplexity|claude|gemini|copilot|deepseek|grok|alice|neuro)/i.test(u);if(!ok)return;var k='aitm_s_'+location.pathname;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');var b=JSON.stringify({mode:'js_beacon',public_token:'{$token}',event_id:(crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2)),occurred_at:new Date().toISOString(),url_path:location.pathname,referrer:r,utm_source:q.get('utm_source')||null,utm_medium:q.get('utm_medium')||null,utm_campaign:q.get('utm_campaign')||null});if(navigator.sendBeacon){navigator.sendBeacon('{$url}',new Blob([b],{type:'text/plain'}));}else{fetch('{$url}',{method:'POST',credentials:'omit',headers:{'Content-Type':'text/plain'},body:b,keepalive:true});}}catch(e){}})();</script>";
+    $cfg = wp_json_encode([
+        'rest' => rest_url('aitm/v1/hit'),
+        'ingest' => $settings['ingest_url'],
+        'token' => $settings['public_token'],
+    ]);
+    echo '<script>(function(c){try{var r=document.referrer||"",q=new URLSearchParams(location.search),u=(q.get("utm_source")||"").toLowerCase(),t=q.get("aitm_selftest")==="1";var ok=t||/(chatgpt\\.com|chat\\.openai\\.com|perplexity\\.ai|claude\\.ai|gemini\\.google\\.com|copilot\\.microsoft\\.com|deepseek\\.com|grok\\.com|(?:^|\\.|\\/)x\\.ai(?:\\/|$)|you\\.com|alice\\.yandex\\.ru)/i.test(r)||/(chatgpt|openai|perplexity|claude|gemini|copilot|deepseek|grok|alice|neuro)/i.test(u);if(!ok)return;var k="aitm_s_"+location.pathname;if(!t&&sessionStorage.getItem(k))return;var id=crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random().toString(36).slice(2);var e={event_id:id,occurred_at:new Date().toISOString(),url_path:location.pathname,referrer:r,utm_source:q.get("utm_source")||null,utm_medium:q.get("utm_medium")||null,utm_campaign:q.get("utm_campaign")||null,test:t};function direct(){if(t){alert("AI Traffic Monitor: сайт не принял тестовый переход. Проверьте, не блокирует ли защитный плагин адрес /wp-json/.");return;}var d=JSON.stringify(Object.assign({mode:"js_beacon",public_token:c.token},e));if(navigator.sendBeacon){navigator.sendBeacon(c.ingest,new Blob([d],{type:"text/plain"}));}else{fetch(c.ingest,{method:"POST",credentials:"omit",headers:{"Content-Type":"text/plain"},body:d,keepalive:true});}sessionStorage.setItem(k,"1");}fetch(c.rest,{method:"POST",credentials:"omit",headers:{"Content-Type":"text/plain"},body:JSON.stringify(e),keepalive:true}).then(function(x){if(!x.ok)throw new Error("HTTP "+x.status);return x.json();}).then(function(j){if(!j||!j.ok)throw new Error((j&&j.reason)||"rejected");sessionStorage.setItem(k,"1");if(t)alert("AI Traffic Monitor: тестовый переход принят сайтом. "+(j.sent?"Он передан в SEO-Аудит с пометкой «Тест».":"Он в очереди: "+j.message));}).catch(direct);}catch(err){}})(' . $cfg . ');</script>';
 }, 99);
 
 // Admin Settings Page
@@ -422,6 +514,18 @@ function aitm_render_admin_page() {
     echo '<input type="hidden" name="aitm_action" value="flush" />';
     submit_button('Отправить очередь сейчас', 'secondary', 'submit', false);
     echo '</form>';
+    echo '<h2 style="margin-top:24px;">Проверка AI-переходов</h2>';
+    echo '<p><a class="button" target="_blank" rel="noopener" href="' . esc_url(add_query_arg('aitm_selftest', '1', home_url('/'))) . '">Открыть сайт с тестовым переходом</a> — откроется главная страница и покажет, дошёл ли тестовый переход до SEO-Аудита. Он сохраняется с пометкой «Тест» и не попадает в статистику.</p>';
+    $hits = get_option('aitm_recent_hits', []);
+    if (is_array($hits) && $hits) {
+        echo '<table class="widefat striped" style="max-width:900px;"><thead><tr><th>Время</th><th>Страница</th><th>Источник</th><th>Тест</th><th>Отправка</th></tr></thead><tbody>';
+        foreach ($hits as $h) {
+            echo '<tr><td>' . esc_html($h['at'] ?? '') . '</td><td>' . esc_html($h['path'] ?? '') . '</td><td>' . esc_html($h['source'] ?? '') . '</td><td>' . (!empty($h['test']) ? 'да' : 'нет') . '</td><td>' . esc_html($h['status'] ?? '') . '</td></tr>';
+        }
+        echo '</tbody></table>';
+    } else {
+        echo '<p>Сайт пока не получил ни одного AI-перехода с распознанным источником.</p>';
+    }
     echo '<p style="margin-top:16px;color:#555;">Ограничение PHP-плагина: фиксируются только запросы, дошедшие до WordPress. Статические файлы, ранние блокировки Nginx/WAF и ответы из full-page CDN/кэша без запуска PHP не видны плагину — сверяйте расхождения с access.log.</p>';
     aitm_render_diagnostics();
     echo '</div>';
@@ -441,7 +545,7 @@ delete_option('aitm_pilot_settings');
 wp_clear_scheduled_hook('aitm_flush_queue_event');
 `;
 
-  const readme = `AI Traffic Monitor — WordPress Pilot (v1.0.2)
+  const readme = `AI Traffic Monitor — WordPress Pilot (v1.0.3)
 Домен: ${cfg.domain}
 Endpoint: ${cfg.ingestUrl}
 

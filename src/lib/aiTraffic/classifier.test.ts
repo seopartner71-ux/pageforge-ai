@@ -156,8 +156,9 @@ describe('AI Traffic Monitor — CIDR & Bot classification rules', () => {
     });
     expect(php).toContain('Plugin Name: AI Traffic Monitor');
     expect(php).toContain('hash_hmac');
-    expect(php).not.toContain("type:'application/json'");
-    expect(php).toContain("type:'text/plain'");
+    expect(php).not.toContain('type:"application/json"');
+    expect(php).toContain('type:"text/plain"');
+    expect(php).toContain("register_rest_route('aitm/v1', '/hit'");
 
     const zip = buildZipArchive([
       { path: 'ai-traffic-monitor/ai-traffic-monitor.php', content: php },
