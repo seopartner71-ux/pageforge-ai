@@ -939,6 +939,54 @@ export type Database = {
         }
         Relationships: []
       }
+      ai_traffic_weekly_reports: {
+        Row: {
+          created_at: string
+          id: string
+          metrics_snapshot: NonNullable<Json>
+          model_id: string | null
+          report_json: NonNullable<Json>
+          site_id: string
+          updated_at: string
+          user_id: string
+          week_end: string
+          week_start: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          metrics_snapshot?: NonNullable<Json>
+          model_id?: string | null
+          report_json: NonNullable<Json>
+          site_id: string
+          updated_at?: string
+          user_id: string
+          week_end: string
+          week_start: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          metrics_snapshot?: NonNullable<Json>
+          model_id?: string | null
+          report_json?: NonNullable<Json>
+          site_id?: string
+          updated_at?: string
+          user_id?: string
+          week_end?: string
+          week_start?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_traffic_weekly_reports_site_id_fkey"
+            columns: ["site_id"]
+            isOneToOne: false
+            referencedRelation: "ai_traffic_sites"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       analyses: {
         Row: {
           ai_context: string | null

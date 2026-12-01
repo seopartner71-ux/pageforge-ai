@@ -29,6 +29,13 @@
       "when": 1796123440115,
       "tag": "0003_create_ai_traffic_pilot",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796136814620,
+      "tag": "0004_create_ai_traffic_weekly_reports",
+      "breakpoints": true
     }
   ]
 }

@@ -36,6 +36,8 @@ import {
 import { AiTrafficEventsTab } from '@/components/aiTraffic/AiTrafficEventsTab';
 import { AiTrafficSetupTab } from '@/components/aiTraffic/AiTrafficSetupTab';
 import { AiTrafficReportsTab } from '@/components/aiTraffic/AiTrafficReportsTab';
+import { AiTrafficWeeklyTab } from '@/components/aiTraffic/AiTrafficWeeklyTab';
+import type { AiTrafficWeeklyReportRow } from '@/lib/aiTraffic/weeklyReport';
 
 async function readFnError(error: unknown): Promise<string> {
   if (error instanceof FunctionsHttpError) {
@@ -73,6 +75,8 @@ export default function AiTrafficPage() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [syncingCidrs, setSyncingCidrs] = useState(false);
   const [generatingInsight, setGeneratingInsight] = useState(false);
+  const [weeklyReports, setWeeklyReports] = useState<AiTrafficWeeklyReportRow[]>([]);
+  const [generatingWeekly, setGeneratingWeekly] = useState(false);
 
   const ingestUrl = `${BACKEND_ORIGIN}/functions/v1/ai-traffic-ingest`;
   const selectedSite = useMemo(
@@ -96,7 +100,7 @@ export default function AiTrafficPage() {
     if (!siteId) return;
     setRefreshing(true);
     const sinceDate = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
-    const [{ data: freshSite }, { data: d }, { data: p }, { data: e }, { data: b }, { data: ins }] = await Promise.all([
+    const [{ data: freshSite }, { data: d }, { data: p }, { data: e }, { data: b }, { data: ins }, { data: wr }] = await Promise.all([
       supabase
         .from('ai_traffic_sites')
         .select('*')
@@ -131,6 +135,12 @@ export default function AiTrafficPage() {
         .eq('site_id', siteId)
         .order('created_at', { ascending: false })
         .limit(5),
+      supabase
+        .from('ai_traffic_weekly_reports')
+        .select('*')
+        .eq('site_id', siteId)
+        .order('week_start', { ascending: false })
+        .limit(12),
     ]);
     if (freshSite) {
       setSites((prev) =>
@@ -142,6 +152,7 @@ export default function AiTrafficPage() {
     setEvents((e ?? []) as unknown as AiTrafficEventRow[]);
     setBatches((b ?? []) as unknown as IngestBatchRow[]);
     setInsights((ins ?? []) as unknown as AiTrafficInsightRecord[]);
+    setWeeklyReports((wr ?? []) as unknown as AiTrafficWeeklyReportRow[]);
     setRefreshing(false);
   }, []);
 
@@ -409,6 +420,33 @@ export default function AiTrafficPage() {
     await loadSiteData(selectedSite.id, periodDays);
   };
 
+  const handleGenerateWeekly = async (week: 'current' | 'previous') => {
+    if (!selectedSite) return;
+    setGeneratingWeekly(true);
+    const { error } = await supabase.functions.invoke('ai-traffic-weekly-report', {
+      body: { site_id: selectedSite.id, week },
+    });
+    setGeneratingWeekly(false);
+    if (error) {
+      toast.error(await readFnError(error));
+      return;
+    }
+    toast.success('Недельный отчёт сформирован');
+    await loadSiteData(selectedSite.id, periodDays);
+  };
+
+  const handleDeleteWeekly = async (id: string) => {
+    if (!selectedSite) return;
+    if (!window.confirm('Удалить этот недельный отчёт?')) return;
+    const { error } = await supabase.from('ai_traffic_weekly_reports').delete().eq('id', id);
+    if (error) {
+      toast.error('Не удалось удалить отчёт');
+      return;
+    }
+    setWeeklyReports((prev) => prev.filter((r) => r.id !== id));
+    toast.success('Отчёт удалён');
+  };
+
   return (
     <div className="min-h-screen bg-background">
       <AppHeader />
@@ -582,6 +620,7 @@ export default function AiTrafficPage() {
                 <TabsTrigger value="events" className="text-xs">Журнал событий</TabsTrigger>
                 <TabsTrigger value="setup" className="text-xs">Подключение WordPress</TabsTrigger>
                 <TabsTrigger value="reports" className="text-xs">Отчёты и ИИ</TabsTrigger>
+                <TabsTrigger value="weekly" className="text-xs">Недельный отчёт</TabsTrigger>
               </TabsList>
 
               <TabsContent value="dashboard">
@@ -646,6 +685,16 @@ export default function AiTrafficPage() {
                   insights={insights}
                   generatingInsight={generatingInsight}
                   onGenerateInsight={handleGenerateInsight}
+                />
+              </TabsContent>
+
+              <TabsContent value="weekly">
+                <AiTrafficWeeklyTab
+                  site={selectedSite}
+                  reports={weeklyReports}
+                  generating={generatingWeekly}
+                  onGenerate={handleGenerateWeekly}
+                  onDelete={handleDeleteWeekly}
                 />
               </TabsContent>
             </Tabs>
