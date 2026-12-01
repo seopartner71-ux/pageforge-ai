@@ -31,7 +31,7 @@ import {
   ChevronDown, BarChart2,
   Megaphone, LayoutDashboard, Briefcase, Rocket, MessageSquare, FileBarChart, Wand2, ShieldCheck,
   UserCircle2, UsersRound, CreditCard, LogOut, ChevronsUpDown,
-  PieChart,
+  PieChart, Activity,
 } from 'lucide-react';
 import { useAdminRole } from '@/hooks/useAdminRole';
 import { useStaffRole } from '@/hooks/useStaffRole';
@@ -70,6 +70,7 @@ const PREFETCH: Record<string, () => Promise<unknown>> = {
   '/staff-hub': () => import('@/pages/StaffHubPage'),
   '/ai-visibility': () => import('@/pages/AiVisibilityPage'),
   '/alice-visibility': () => import('@/pages/AliceVisibilityPage'),
+  '/ai-traffic': () => import('@/pages/AiTrafficPage'),
   '/projects': () => import('@/pages/ProjectsPage'),
   '/seo': () => import('@/pages/SeoDashboardPage'),
 };
@@ -85,6 +86,7 @@ function prefetch(path: string) {
 const MAIN_ITEMS: Item[] = [
   { label: 'Все инструменты', path: '/tools', icon: LayoutGrid },
   { label: 'Проекты', path: '/projects', icon: FolderKanban },
+  { label: 'AI-трафик', path: '/ai-traffic', icon: Activity },
 ];
 
 const SEO_ALL_ITEMS: Item[] = SEO_SECTIONS.flatMap((s) => s.items);
@@ -104,6 +106,7 @@ const ADS_ITEMS: Item[] = [
 const EN_LABELS: Record<string, string> = {
   "Все инструменты": "All tools",
   "Проекты": "Projects",
+  "AI-трафик": "AI Traffic",
   "История": "History",
   "Админ-панель": "Admin panel",
   "Аудит сайта": "Site audit",
