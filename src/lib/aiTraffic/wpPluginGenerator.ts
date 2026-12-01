@@ -23,7 +23,6 @@ export function generateJsReferralSnippet(ingestUrl: string, publicToken: string
     if (!isAi) return;
     var key = 'aitm_sent_' + window.location.pathname;
     if (sessionStorage.getItem(key)) return;
-    sessionStorage.setItem(key, '1');
     var payload = JSON.stringify({
       mode: 'js_beacon',
       public_token: ${JSON.stringify(publicToken)},
@@ -40,6 +39,7 @@ export function generateJsReferralSnippet(ingestUrl: string, publicToken: string
     } else {
       fetch(${JSON.stringify(ingestUrl)}, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain' }, body: payload, keepalive: true });
     }
+    sessionStorage.setItem(key, '1');
   } catch(e) {}
 })();
 </script>`;

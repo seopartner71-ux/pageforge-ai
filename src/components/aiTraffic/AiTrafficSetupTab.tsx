@@ -285,7 +285,7 @@ export function AiTrafficSetupTab({
             <div>
               <h3 className="text-sm font-semibold text-foreground">Отдельный JS-сниппет переходов</h3>
               <p className="text-xs text-muted-foreground">
-                Уже встроен в плагин. Используйте вручную, только если выключили JS в плагине.
+                Только для сайтов без плагина. На WordPress не вставляйте: плагин сам передаёт переходы через сайт, а при выключенном JS-трекере учитывает их на сервере — сниппет даст двойной счёт.
               </p>
             </div>
             <Button size="sm" variant="outline" onClick={() => copyValue('JS-сниппет', jsSnippet)}>
