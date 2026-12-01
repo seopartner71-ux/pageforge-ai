@@ -40,6 +40,7 @@ import { FaqTab } from '@/components/aiKnowledge/FaqTab';
 import { DocumentsTab } from '@/components/aiKnowledge/DocumentsTab';
 import { QualityTab } from '@/components/aiKnowledge/QualityTab';
 import { VersionsTab } from '@/components/aiKnowledge/VersionsTab';
+import { ClientReportTab } from '@/components/aiKnowledge/ClientReportTab';
 
 interface ProjectOption {
   id: string;
@@ -395,6 +396,7 @@ export default function AiKnowledgeProfilePage() {
                 <TabsTrigger value="disambiguation">Entity Disambiguation</TabsTrigger>
                 <TabsTrigger value="faq">FAQ</TabsTrigger>
                 <TabsTrigger value="documents">Генерация документов</TabsTrigger>
+                <TabsTrigger value="client-report">Отчёт для клиента</TabsTrigger>
                 <TabsTrigger value="quality">Проверка качества</TabsTrigger>
                 <TabsTrigger value="versions">История изменений</TabsTrigger>
               </TabsList>
@@ -542,6 +544,10 @@ export default function AiKnowledgeProfilePage() {
 
               <TabsContent value="quality">
                 <QualityTab quality={quality} onJumpTab={setActiveTab} />
+              </TabsContent>
+
+              <TabsContent value="client-report">
+                <ClientReportTab full={full} savedDocs={documents} />
               </TabsContent>
 
               <TabsContent value="versions">

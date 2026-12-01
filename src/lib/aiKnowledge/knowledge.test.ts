@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { generateAllDocuments, buildCatalogTree } from './generators';
 import { evaluateKnowledgeQuality, isValidHttpUrl } from './quality';
 import { applyProposalToProfile } from './proposals';
+import { buildKnowledgeClientReport } from './clientReport';
 import {
   createEmptyBusiness,
   createEmptyCompanyBrand,
@@ -247,6 +248,28 @@ function makeSampleProfile(): FullKnowledgeProfile {
 }
 
 describe('AI Knowledge Profile generators & quality rules', () => {
+  it('keeps pending AI conclusions separate from saved facts in client reports', () => {
+    const full = makeSampleProfile();
+    full.profile.pending_proposals = [{ id: 'pending-1', section: 'fact', field_label: 'Гарантия', field_path: 'statement', proposed_value: 'Гарантия 20 лет', source_url: 'https://acme-industrial.ru/warranty', kind: 'needs_review', status: 'pending', conflict_note: 'Не совпадает с условиями компании' }];
+    const report = buildKnowledgeClientReport(full, [], new Date('2026-12-01'));
+    expect(report.quality.totalFactsCount).toBe(3);
+    expect(report.quality.verifiedFactsCount).toBe(3);
+    expect(report.pending).toHaveLength(1);
+    expect(report.tasks.find(t => t.id === 'review_proposals')?.priority).toBe('P1');
+    expect(full.facts.some(f => f.statement === 'Гарантия 20 лет')).toBe(false);
+  });
+
+  it('bases corrective tasks on quality evidence and does not claim publication was measured', () => {
+    const full = makeSampleProfile();
+    full.facts = [];
+    full.profile.technical.llm_info_url = 'not-a-url';
+    const report = buildKnowledgeClientReport(full, [], new Date('2026-12-01'));
+    expect(report.tasks.find(t => t.id === 'verified_facts')?.priority).toBe('P1');
+    expect(report.tasks.find(t => t.id === 'publish_bundle')?.urls).not.toContain('not-a-url');
+    expect(report.quality.verifiedFactsCount).toBe(0);
+    expect(report.tasks.find(t => t.id === 'publish_bundle')?.priority).toBe('P3');
+  });
+
   it('keeps legal entity, manufacturer, brand owner and distributor strictly separate across all 4 outputs', () => {
     const full = makeSampleProfile();
     const bundle = generateAllDocuments(full);
