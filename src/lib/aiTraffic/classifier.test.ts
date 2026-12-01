@@ -98,6 +98,10 @@ describe('AI Traffic Monitor — CIDR & Bot classification rules', () => {
     expect(utmOnly?.referral_source).toBe('Perplexity');
     expect(utmOnly?.verification_status).toBe('unverified');
 
+    const grokXai = classifyAiReferral('https://grok.x.ai/', null);
+    expect(grokXai?.referral_source).toBe('Grok');
+    expect(grokXai?.verification_status).toBe('probable');
+
     const regular = classifyAiReferral('https://google.com/', 'google');
     expect(regular).toBeNull();
   });
@@ -152,6 +156,8 @@ describe('AI Traffic Monitor — CIDR & Bot classification rules', () => {
     });
     expect(php).toContain('Plugin Name: AI Traffic Monitor');
     expect(php).toContain('hash_hmac');
+    expect(php).not.toContain("type:'application/json'");
+    expect(php).toContain("type:'text/plain'");
 
     const zip = buildZipArchive([
       { path: 'ai-traffic-monitor/ai-traffic-monitor.php', content: php },

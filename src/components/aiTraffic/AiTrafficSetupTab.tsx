@@ -172,7 +172,7 @@ export function AiTrafficSetupTab({
             </Button>
           </div>
           <div className="text-xs text-muted-foreground border-t border-border pt-3 space-y-1">
-            <p className="font-medium text-foreground">Версия 1.0.1 · Временный журнал запросов</p>
+            <p className="font-medium text-foreground">Версия 1.0.2 · Исправлена отправка JS-переходов и временный журнал</p>
             <p>Обновите плагин загрузкой ZIP с заменой установленной версии, без удаления — настройки сохранятся.</p>
             <p>В настройках WordPress → AI Traffic Monitor включите журнал на 15 минут, повторите чтение сайта в Grok и скачайте CSV.</p>
             <p>До 100 записей, удаление через час; без IP и параметров ссылок, отдельно от статистики ИИ; запросы из кэша до WordPress не видны.</p>

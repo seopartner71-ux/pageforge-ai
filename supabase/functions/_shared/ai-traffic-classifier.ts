@@ -262,7 +262,7 @@ const AI_REFERRER_HOSTS: Array<{
     label: "DeepSeek",
   },
   {
-    match: (h) => h === "grok.com" || h.endsWith(".grok.com"),
+    match: (h) => h === "grok.com" || h.endsWith(".grok.com") || h === "x.ai" || h.endsWith(".x.ai"),
     key: "grok",
     label: "Grok",
   },

@@ -19,10 +19,23 @@ const MAX_BODY_BYTES = 524_288; // 512 KB per batch
 const MAX_EVENTS_PER_BATCH = 200;
 const SIGNATURE_WINDOW_SECONDS = 600; // +-10 minutes replay window
 
-function json(payload: unknown, status = 200) {
+function buildCorsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get("Origin")?.trim() ?? "";
+  if (origin && /^https?:\/\/[^/\s]+$/i.test(origin)) {
+    return {
+      ...corsHeaders,
+      "Access-Control-Allow-Origin": origin,
+      "Access-Control-Allow-Credentials": "true",
+      "Vary": "Origin",
+    };
+  }
+  return { ...corsHeaders };
+}
+
+function json(payload: unknown, status = 200, headers: Record<string, string> = corsHeaders) {
   return new Response(JSON.stringify(payload), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { ...headers, "Content-Type": "application/json" },
   });
 }
 
@@ -78,29 +91,30 @@ function safeInt(val: unknown, min: number, max: number): number | null {
 }
 
 Deno.serve(async (req) => {
+  const reqCors = buildCorsHeaders(req);
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return new Response("ok", { headers: reqCors });
   }
   if (req.method !== "POST") {
-    return json({ error: "Method not allowed" }, 405);
+    return json({ error: "Method not allowed" }, 405, reqCors);
   }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   if (!supabaseUrl || !serviceKey) {
-    return json({ error: "Server configuration missing" }, 500);
+    return json({ error: "Server configuration missing" }, 500, reqCors);
   }
 
   const rawBody = await req.text();
   if (rawBody.length === 0 || rawBody.length > MAX_BODY_BYTES) {
-    return json({ error: "Payload empty or exceeds 512 KB limit" }, 413);
+    return json({ error: "Payload empty or exceeds 512 KB limit" }, 413, reqCors);
   }
 
   let parsed: Record<string, unknown>;
   try {
     parsed = JSON.parse(rawBody);
   } catch {
-    return json({ error: "Invalid JSON payload" }, 400);
+    return json({ error: "Invalid JSON payload" }, 400, reqCors);
   }
 
   const admin = createClient(supabaseUrl, serviceKey);
@@ -109,7 +123,7 @@ Deno.serve(async (req) => {
   const mode = typeof parsed.mode === "string" ? parsed.mode : "wp_batch";
   if (mode === "js_beacon") {
     const publicToken = safeString(parsed.public_token, 128);
-    if (!publicToken) return json({ error: "Missing public_token" }, 401);
+    if (!publicToken) return json({ error: "Missing public_token" }, 401, reqCors);
 
     const { data: site, error: siteErr } = await admin
       .from("ai_traffic_sites")
@@ -117,16 +131,16 @@ Deno.serve(async (req) => {
       .eq("public_token", publicToken)
       .maybeSingle();
 
-    if (siteErr || !site) return json({ error: "Unknown site token" }, 401);
+    if (siteErr || !site) return json({ error: "Unknown site token" }, 401, reqCors);
     if (site.status !== "active" || !site.collect_js_referrals) {
-      return json({ accepted: 0, skipped: "disabled" }, 200);
+      return json({ accepted: 0, skipped: "disabled" }, 200, reqCors);
     }
 
     const originHeader = req.headers.get("Origin") ?? req.headers.get("Referer") ?? "";
     const originDomain = normalizeDomain(originHeader);
     const siteDomain = normalizeDomain(site.domain);
     if (originDomain && siteDomain && originDomain !== siteDomain && !originDomain.endsWith(`.${siteDomain}`)) {
-      return json({ error: "Origin domain mismatch" }, 403);
+      return json({ error: "Origin domain mismatch" }, 403, reqCors);
     }
 
     const monthStart = new Date();
@@ -134,14 +148,14 @@ Deno.serve(async (req) => {
     monthStart.setUTCHours(0, 0, 0, 0);
     const effectiveUsed = new Date(site.month_reset_at) < monthStart ? 0 : site.events_this_month;
     if (effectiveUsed >= site.monthly_event_limit) {
-      return json({ error: "Monthly event limit reached" }, 429);
+      return json({ error: "Monthly event limit reached" }, 429, reqCors);
     }
 
     const referrer = safeString(parsed.referrer, 1000);
     const utmSource = safeString(parsed.utm_source, 120);
     const referral = classifyAiReferral(referrer, utmSource);
     if (!referral) {
-      return json({ accepted: 0, skipped: "not_ai_referral" }, 200);
+      return json({ accepted: 0, skipped: "not_ai_referral" }, 200, reqCors);
     }
 
     const eventId = safeString(parsed.event_id, 120) ?? crypto.randomUUID();
@@ -177,7 +191,7 @@ Deno.serve(async (req) => {
 
     if (insErr) {
       console.error("js_beacon insert error:", insErr);
-      return json({ error: "Failed to store event" }, 500);
+      return json({ error: "Failed to store event" }, 500, reqCors);
     }
 
     const accepted = inserted?.length ?? 0;
@@ -207,7 +221,7 @@ Deno.serve(async (req) => {
       });
     }
 
-    return json({ ok: true, accepted, duplicate: accepted === 0 ? 1 : 0 }, 200);
+    return json({ ok: true, accepted, duplicate: accepted === 0 ? 1 : 0 }, 200, reqCors);
   }
 
   // Branch 2: Signed WordPress PHP batch ingest
@@ -216,13 +230,13 @@ Deno.serve(async (req) => {
   const signature = (req.headers.get("X-AITM-Signature") ?? "").trim().toLowerCase();
 
   if (!apiKey || !timestampRaw || !signature) {
-    return json({ error: "Missing authentication headers (X-AITM-Key, X-AITM-Timestamp, X-AITM-Signature)" }, 401);
+    return json({ error: "Missing authentication headers (X-AITM-Key, X-AITM-Timestamp, X-AITM-Signature)" }, 401, reqCors);
   }
 
   const tsNum = Number(timestampRaw);
   const nowSec = Math.floor(Date.now() / 1000);
   if (!Number.isFinite(tsNum) || Math.abs(nowSec - tsNum) > SIGNATURE_WINDOW_SECONDS) {
-    return json({ error: "Request timestamp outside allowed ±10 min window" }, 401);
+    return json({ error: "Request timestamp outside allowed ±10 min window" }, 401, reqCors);
   }
 
   const keyHash = await sha256Hex(apiKey);
@@ -233,12 +247,12 @@ Deno.serve(async (req) => {
     .maybeSingle();
 
   if (secErr || !secretRow) {
-    return json({ error: "Invalid API key" }, 401);
+    return json({ error: "Invalid API key" }, 401, reqCors);
   }
 
   const expectedSig = await hmacSha256Hex(secretRow.signing_secret, `${timestampRaw}.${rawBody}`);
   if (!constantTimeEqual(expectedSig, signature)) {
-    return json({ error: "Invalid HMAC signature" }, 401);
+    return json({ error: "Invalid HMAC signature" }, 401, reqCors);
   }
 
   const { data: site, error: siteErr } = await admin
@@ -248,10 +262,10 @@ Deno.serve(async (req) => {
     .maybeSingle();
 
   if (siteErr || !site) {
-    return json({ error: "Site not found" }, 404);
+    return json({ error: "Site not found" }, 404, reqCors);
   }
   if (site.status !== "active") {
-    return json({ error: "Site collection is paused" }, 403);
+    return json({ error: "Site collection is paused" }, 403, reqCors);
   }
 
   const batchId = safeString(parsed.batch_id, 120) ?? crypto.randomUUID();
@@ -272,7 +286,7 @@ Deno.serve(async (req) => {
   }
 
   if (rawEvents.length > MAX_EVENTS_PER_BATCH) {
-    return json({ error: `Batch exceeds maximum ${MAX_EVENTS_PER_BATCH} events` }, 400);
+    return json({ error: `Batch exceeds maximum ${MAX_EVENTS_PER_BATCH} events` }, 400, reqCors);
   }
 
   // Monthly limit guard
@@ -419,7 +433,7 @@ Deno.serve(async (req) => {
 
     if (insErr) {
       console.error("Batch insert error:", insErr);
-      return json({ error: "Failed to persist events" }, 500);
+      return json({ error: "Failed to persist events" }, 500, reqCors);
     }
     insertedEventIds = (inserted ?? []).map((r) => String(r.event_id));
   }
@@ -471,5 +485,5 @@ Deno.serve(async (req) => {
     duplicates: duplicateCount,
     rejected: rejectedCount,
     quota_remaining: Math.max(0, remainingQuota - agg.realCount),
-  });
+  }, 200, reqCors);
 });

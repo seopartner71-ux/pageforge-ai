@@ -18,7 +18,7 @@ export function generateJsReferralSnippet(ingestUrl: string, publicToken: string
     var ref = document.referrer || '';
     var qs = new URLSearchParams(window.location.search);
     var utm = (qs.get('utm_source') || '').toLowerCase();
-    var isAi = /(chatgpt\\.com|chat\\.openai\\.com|perplexity\\.ai|claude\\.ai|gemini\\.google\\.com|copilot\\.microsoft\\.com|deepseek\\.com|grok\\.com|you\\.com|alice\\.yandex\\.ru)/i.test(ref)
+    var isAi = /(chatgpt\\.com|chat\\.openai\\.com|perplexity\\.ai|claude\\.ai|gemini\\.google\\.com|copilot\\.microsoft\\.com|deepseek\\.com|grok\\.com|(?:^|\\.|\\/)x\\.ai(?:\\/|$)|you\\.com|alice\\.yandex\\.ru)/i.test(ref)
       || /(chatgpt|openai|perplexity|claude|gemini|copilot|deepseek|grok|alice|neuro)/i.test(utm);
     if (!isAi) return;
     var key = 'aitm_sent_' + window.location.pathname;
@@ -36,9 +36,9 @@ export function generateJsReferralSnippet(ingestUrl: string, publicToken: string
       utm_campaign: qs.get('utm_campaign') || null
     });
     if (navigator.sendBeacon) {
-      navigator.sendBeacon(${JSON.stringify(ingestUrl)}, new Blob([payload], { type: 'application/json' }));
+      navigator.sendBeacon(${JSON.stringify(ingestUrl)}, new Blob([payload], { type: 'text/plain' }));
     } else {
-      fetch(${JSON.stringify(ingestUrl)}, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload, keepalive: true });
+      fetch(${JSON.stringify(ingestUrl)}, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain' }, body: payload, keepalive: true });
     }
   } catch(e) {}
 })();
@@ -53,7 +53,7 @@ export function generateWpPluginPhp(cfg: WpPluginConfig): string {
 /**
  * Plugin Name: AI Traffic Monitor (WordPress Pilot)
  * Description: Локальная очередь и пакетная отправка обращений AI-ботов и AI-переходов с HMAC-подписью.
- * Version: 1.0.1
+ * Version: 1.0.2
  * Author: Системное SEO
  * Requires PHP: 7.4
  */
@@ -62,7 +62,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('AITM_VERSION', '1.0.1');
+define('AITM_VERSION', '1.0.2');
 define('AITM_OPTION_KEY', 'aitm_pilot_settings');
 define('AITM_MAX_QUEUE_ROWS', 2000);
 define('AITM_BATCH_SIZE', 100);
@@ -136,7 +136,7 @@ function aitm_is_relevant_request($ua, $referer, $utm_source) {
     if ($ua && preg_match($bot_regex, $ua)) {
         return true;
     }
-    $ref_regex = '/(chatgpt\\.com|chat\\.openai\\.com|perplexity\\.ai|claude\\.ai|gemini\\.google\\.com|copilot\\.microsoft\\.com|deepseek\\.com|grok\\.com|you\\.com|alice\\.yandex\\.ru)/i';
+    $ref_regex = '/(chatgpt\\.com|chat\\.openai\\.com|perplexity\\.ai|claude\\.ai|gemini\\.google\\.com|copilot\\.microsoft\\.com|deepseek\\.com|grok\\.com|(?:^|\\.|\\/)x\\.ai(?:\\/|$)|you\\.com|alice\\.yandex\\.ru)/i';
     if ($referer && preg_match($ref_regex, $referer)) {
         return true;
     }
@@ -337,7 +337,7 @@ add_action('wp_footer', function () {
     }
     $url = esc_js($settings['ingest_url']);
     $token = esc_js($settings['public_token']);
-    echo "<script>(function(){try{var r=document.referrer||'',q=new URLSearchParams(location.search),u=(q.get('utm_source')||'').toLowerCase();var ok=/(chatgpt\\.com|chat\\.openai\\.com|perplexity\\.ai|claude\\.ai|gemini\\.google\\.com|copilot\\.microsoft\\.com|deepseek\\.com|grok\\.com|you\\.com|alice\\.yandex\\.ru)/i.test(r)||/(chatgpt|openai|perplexity|claude|gemini|copilot|deepseek|grok|alice|neuro)/i.test(u);if(!ok)return;var k='aitm_s_'+location.pathname;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');var b=JSON.stringify({mode:'js_beacon',public_token:'{$token}',event_id:(crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2)),occurred_at:new Date().toISOString(),url_path:location.pathname,referrer:r,utm_source:q.get('utm_source')||null,utm_medium:q.get('utm_medium')||null,utm_campaign:q.get('utm_campaign')||null});if(navigator.sendBeacon){navigator.sendBeacon('{$url}',new Blob([b],{type:'application/json'}));}else{fetch('{$url}',{method:'POST',headers:{'Content-Type':'application/json'},body:b,keepalive:true});}}catch(e){}})();</script>";
+    echo "<script>(function(){try{var r=document.referrer||'',q=new URLSearchParams(location.search),u=(q.get('utm_source')||'').toLowerCase();var ok=/(chatgpt\\.com|chat\\.openai\\.com|perplexity\\.ai|claude\\.ai|gemini\\.google\\.com|copilot\\.microsoft\\.com|deepseek\\.com|grok\\.com|(?:^|\\.|\\/)x\\.ai(?:\\/|$)|you\\.com|alice\\.yandex\\.ru)/i.test(r)||/(chatgpt|openai|perplexity|claude|gemini|copilot|deepseek|grok|alice|neuro)/i.test(u);if(!ok)return;var k='aitm_s_'+location.pathname;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');var b=JSON.stringify({mode:'js_beacon',public_token:'{$token}',event_id:(crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2)),occurred_at:new Date().toISOString(),url_path:location.pathname,referrer:r,utm_source:q.get('utm_source')||null,utm_medium:q.get('utm_medium')||null,utm_campaign:q.get('utm_campaign')||null});if(navigator.sendBeacon){navigator.sendBeacon('{$url}',new Blob([b],{type:'text/plain'}));}else{fetch('{$url}',{method:'POST',credentials:'omit',headers:{'Content-Type':'text/plain'},body:b,keepalive:true});}}catch(e){}})();</script>";
 }, 99);
 
 // Admin Settings Page
@@ -441,7 +441,7 @@ delete_option('aitm_pilot_settings');
 wp_clear_scheduled_hook('aitm_flush_queue_event');
 `;
 
-  const readme = `AI Traffic Monitor — WordPress Pilot (v1.0.1)
+  const readme = `AI Traffic Monitor — WordPress Pilot (v1.0.2)
 Домен: ${cfg.domain}
 Endpoint: ${cfg.ingestUrl}
 
