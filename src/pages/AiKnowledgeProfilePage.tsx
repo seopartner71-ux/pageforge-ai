@@ -41,6 +41,8 @@ import { DocumentsTab } from '@/components/aiKnowledge/DocumentsTab';
 import { QualityTab } from '@/components/aiKnowledge/QualityTab';
 import { VersionsTab } from '@/components/aiKnowledge/VersionsTab';
 import { ClientReportTab } from '@/components/aiKnowledge/ClientReportTab';
+import { BriefDownloadButton, BriefTab } from '@/components/aiKnowledge/BriefTab';
+import { mergeBriefProposals } from '@/lib/aiKnowledge/briefImport';
 
 interface ProjectOption {
   id: string;
@@ -285,9 +287,12 @@ export default function AiKnowledgeProfilePage() {
                   Создание и управление базами знаний о компании для AI-поиска и языковых моделей
                 </p>
               </div>
+              <div className="flex flex-wrap gap-2">
+              <BriefDownloadButton />
               <Button onClick={() => setCreateOpen(true)}>
                 <Plus className="w-4 h-4 mr-1.5" /> Новый профиль
               </Button>
+              </div>
             </div>
 
             {loading ? (
@@ -390,6 +395,7 @@ export default function AiKnowledgeProfilePage() {
             <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
               <TabsList className="flex flex-wrap h-auto gap-1 bg-secondary/40 p-1">
                 <TabsTrigger value="overview">Обзор</TabsTrigger>
+                <TabsTrigger value="brief">Бриф клиента</TabsTrigger>
                 <TabsTrigger value="company">Компания и бренд</TabsTrigger>
                 <TabsTrigger value="catalog">Продукты и услуги</TabsTrigger>
                 <TabsTrigger value="facts">Факты и источники</TabsTrigger>
@@ -413,6 +419,20 @@ export default function AiKnowledgeProfilePage() {
                   onSaveVersion={() => handleSaveVersion('Сохранение снимка из обзора')}
                   onJumpTab={setActiveTab}
                 />
+              </TabsContent>
+
+              <TabsContent value="brief">
+                <BriefTab key={full.profile.id} full={full} onImport={async (proposals) => {
+                  const latest = await loadFullKnowledgeProfile(full.profile.id);
+                  const next = mergeBriefProposals(latest.full.profile.pending_proposals, proposals);
+                  const { error } = await supabase.from('knowledge_profiles')
+                    .update({ pending_proposals: next, updated_at: new Date().toISOString() } as never)
+                    .eq('id', full.profile.id);
+                  if (error) throw error;
+                  toast.success('Ответы добавлены на проверку. Подтвердите их в «Обзоре», чтобы заполнить профиль.');
+                  await refreshCurrent();
+                  setActiveTab('overview');
+                }} />
               </TabsContent>
 
               <TabsContent value="company">

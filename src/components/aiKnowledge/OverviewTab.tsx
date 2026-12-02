@@ -143,7 +143,7 @@ export function OverviewTab({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-foreground">
-              Предложения с сайта на проверку ({pending.length})
+              Сведения на проверку ({pending.length})
             </h3>
             <p className="text-xs text-muted-foreground">
               Подтвердите проверенные сведения или отклоните лишнее. Факты и рекламные заявления разделены.
@@ -182,14 +182,15 @@ export function OverviewTab({
                         <span>Конфликт: {p.conflict_note}</span>
                       </div>
                     )}
-                    <a
+                    {p.id.startsWith('brief-') && <div className="text-xs text-muted-foreground">Источник: бриф клиента</div>}
+                    {p.source_url && <a
                       href={p.source_url}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 text-xs text-primary hover:underline break-all"
                     >
                       {p.source_url} <ExternalLink className="w-3 h-3 shrink-0" />
-                    </a>
+                    </a>}
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <Button size="sm" variant="outline" onClick={() => onAcceptProposal(p)}>
