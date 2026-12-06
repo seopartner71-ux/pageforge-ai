@@ -23,10 +23,12 @@ async function provider(path: string, method = 'GET', body?: unknown) {
 }
 async function stopSession(runId: string | null) {
   if (!runId) return;
-  // V4 agent session IDs differ from browser IDs. Resolve only browser.ready metadata;
-  // never return or persist event data containing live-view credentials.
-  const events = await provider(`/runs/${runId}/events?limit=100`);
-  const browserIds = [...new Set((events.events || []).filter((e: { type?: string }) => e.type === 'browser.ready').map((e: { data?: { browser_session_id?: string } }) => e.data?.browser_session_id).filter((id: unknown) => z.string().uuid().safeParse(id).success))];
+  // V4 agent session IDs differ from browser IDs. Resolve the browser through the
+  // provider's agentSessionId filter; never return or persist live-view credentials.
+  const run = await provider(`/runs/${runId}`);
+  const sessionId = z.string().uuid().parse(run.sessionId);
+  const browsers = await provider(`/browsers?agentSessionId=${sessionId}&pageSize=100`);
+  const browserIds = (browsers.items || []).filter((item: { status?: string }) => item.status !== 'stopped').map((item: { id?: string }) => z.string().uuid().parse(item.id));
   for (const browserId of browserIds) await provider(`/browsers/${browserId}`, 'PATCH', { action: 'stop' });
 }
 function message(error: unknown) { return error instanceof Error ? error.message : String(error); }
