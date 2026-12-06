@@ -21,11 +21,13 @@ async function provider(path: string, method = 'GET', body?: unknown) {
   if (!res.ok) throw new ProviderError(res.status, (await res.text()).slice(0, 2000));
   return await res.json();
 }
-async function stopSession(sessionId: string | null) {
-  if (!sessionId) return;
-  // A run's session id owns its managed browser. Stop explicitly; closing the API request does not stop billing.
-  try { await provider(`/browsers/${sessionId}`, 'PATCH', { action: 'stop' }); }
-  catch (e) { if (!(e instanceof ProviderError && e.status === 404)) throw e; }
+async function stopSession(runId: string | null) {
+  if (!runId) return;
+  // V4 agent session IDs differ from browser IDs. Resolve only browser.ready metadata;
+  // never return or persist event data containing live-view credentials.
+  const events = await provider(`/runs/${runId}/events?limit=100`);
+  const browserIds = [...new Set((events.events || []).filter((e: { type?: string }) => e.type === 'browser.ready').map((e: { data?: { browser_session_id?: string } }) => e.data?.browser_session_id).filter((id: unknown) => z.string().uuid().safeParse(id).success))];
+  for (const browserId of browserIds) await provider(`/browsers/${browserId}`, 'PATCH', { action: 'stop' });
 }
 function message(error: unknown) { return error instanceof Error ? error.message : String(error); }
 
@@ -116,7 +118,7 @@ Deno.serve(async req => {
       // Stop remotely first: never mark a paid task cancelled while it is still running.
       for (const c of pending || []) {
         if (c.provider_run_id) await provider(`/runs/${c.provider_run_id}/cancel`, 'POST');
-        await stopSession(c.provider_session_id);
+        await stopSession(c.provider_run_id);
       }
       if (pending?.some(c => c.status === 'uncertain' && !c.provider_run_id)) return json({ error: 'Статус отправки неизвестен: сначала остановите возможную задачу в кабинете Browser Use; повторный платный запуск заблокирован.' }, 409);
       const { error } = await admin.from('radar_browser_batches').update({ status: 'cancelled', completed_at: new Date().toISOString() }).eq('id', batch.id);
@@ -139,7 +141,7 @@ Deno.serve(async req => {
       if (!['completed','failed','cancelled'].includes(state.status)) {
         if (Date.now() - new Date(active.started_at).getTime() > CHECK_TIMEOUT_MS) {
           await provider(`/runs/${active.provider_run_id}/cancel`, 'POST');
-          await stopSession(active.provider_session_id);
+          await stopSession(active.provider_run_id);
           const { error } = await admin.from('radar_browser_checks').update({ status: 'failed', checked_at: new Date().toISOString(), error_message: 'Превышено время ожидания (10 минут); задача остановлена.' }).eq('id', active.id).eq('status', 'running');
           if (error) throw error;
         }
@@ -152,7 +154,7 @@ Deno.serve(async req => {
         try { const ws = await provider(`/workspaces/${active.provider_workspace_id}/files?limit=100`); files = (ws.files || []).filter((f: { path: string; size: number }) => /(^|\/)evidence\.(png|jpg|jpeg|webp)$/.test(f.path) && f.size <= 500000).map((f: { path: string; size: number }) => ({ path: f.path, size: f.size })); }
         catch (e) { console.warn('Evidence file list unavailable:', message(e)); }
       }
-      await stopSession(active.provider_session_id);
+      await stopSession(active.provider_run_id);
       const cost = Number(run.totalCostUsd);
       const { error } = await admin.from('radar_browser_checks').update({ ...normalized, evidence_files: files, model_cost_usd: Number.isFinite(cost) && cost >= 0 ? cost : null, checked_at: run.updatedAt || new Date().toISOString() }).eq('id', active.id).eq('status', 'running');
       if (error) throw error;
@@ -175,9 +177,9 @@ Deno.serve(async req => {
       const run = await provider('/runs', 'POST', { task: buildBrowserTask(next.platform as Platform, next.query_text, project.language), outputSchema: EVIDENCE_SCHEMA, maxCostUsd: MAX_MODEL_COST, keepAlive: 120, agentmail: false, browserSettings: { proxyCountryCode: null, record: false } });
       const ids = z.object({ id: z.string().uuid(), sessionId: z.string().uuid(), workspaceId: z.string().uuid() }).parse(run);
       const { error } = await admin.from('radar_browser_checks').update({ status: 'running', provider_run_id: ids.id, provider_session_id: ids.sessionId, provider_workspace_id: ids.workspaceId }).eq('id', next.id);
-      if (error) { await provider(`/runs/${ids.id}/cancel`, 'POST'); await stopSession(ids.sessionId); throw error; }
+      if (error) { await provider(`/runs/${ids.id}/cancel`, 'POST'); await stopSession(ids.id); throw error; }
       const { data: still } = await admin.from('radar_browser_batches').select('status').eq('id', batch.id).single();
-      if (still?.status === 'cancelled') { await provider(`/runs/${ids.id}/cancel`, 'POST'); await stopSession(ids.sessionId); await admin.from('radar_browser_checks').update({ status: 'cancelled' }).eq('id', next.id); }
+      if (still?.status === 'cancelled') { await provider(`/runs/${ids.id}/cancel`, 'POST'); await stopSession(ids.id); await admin.from('radar_browser_checks').update({ status: 'cancelled' }).eq('id', next.id); }
       else await admin.from('radar_browser_batches').update({ status: 'running' }).eq('id', batch.id).in('status', ['queued','running']);
     } catch (e) {
       const definitive = e instanceof ProviderError && e.status >= 400 && e.status < 500;

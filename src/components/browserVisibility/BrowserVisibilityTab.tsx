@@ -125,8 +125,8 @@ export default function BrowserVisibilityTab({ project, keywords }: { project: {
       </div>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-5 border-b border-border pb-5">{[
         [tx('Ответы получены', 'Responses captured'), `${summary.captured}/${summary.total}`],
-        [tx('Упоминания бренда', 'Brand mentions'), String(summary.mentions)],
-        [tx('Ссылки на сайт', 'Website links'), String(summary.linked)],
+        [tx('Упоминания бренда', 'Brand mentions'), summary.captured ? String(summary.mentions) : '—'],
+        [tx('Ссылки на сайт', 'Website links'), summary.captured ? String(summary.linked) : '—'],
         [tx('Видимость в выборке', 'Sample visibility'), summary.visibility === null ? '—' : `${summary.visibility}%`],
       ].map(([label,value]) => <div key={label}><div className="text-xs text-muted-foreground">{label}</div><div className="text-2xl font-semibold mt-1">{value}</div></div>)}</div>
       <p className="text-xs text-muted-foreground">{tx('Доля рассчитана только по полным полученным ответам. Единичные ответы не отражают всю видимость бренда. Источники извлечены браузерным агентом; проверьте их перед отправкой клиенту.', 'Only complete captured answers count. Individual answers do not represent overall brand visibility. Sources are extracted by a browser agent; review them before client delivery.')}</p>
