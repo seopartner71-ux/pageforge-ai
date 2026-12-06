@@ -2829,6 +2829,132 @@ export type Database = {
           },
         ]
       }
+      radar_browser_batches: {
+        Row: {
+          completed_at: string | null
+          created_at: string
+          error_message: string | null
+          id: string
+          max_cost_per_check: number
+          project_id: string
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          completed_at?: string | null
+          created_at?: string
+          error_message?: string | null
+          id?: string
+          max_cost_per_check?: number
+          project_id: string
+          status?: string
+          user_id: string
+        }
+        Update: {
+          completed_at?: string | null
+          created_at?: string
+          error_message?: string | null
+          id?: string
+          max_cost_per_check?: number
+          project_id?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "radar_browser_batches_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "radar_projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      radar_browser_checks: {
+        Row: {
+          answer_text: string | null
+          answer_url: string | null
+          batch_id: string
+          brand_mentioned: boolean | null
+          checked_at: string | null
+          competitor_domains: string[]
+          created_at: string
+          domain_linked: boolean | null
+          error_message: string | null
+          evidence_files: NonNullable<Json>
+          id: string
+          model_cost_usd: number | null
+          platform: string
+          provider_run_id: string | null
+          provider_session_id: string | null
+          provider_workspace_id: string | null
+          query_text: string
+          sequence: number
+          sources: NonNullable<Json>
+          started_at: string | null
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          answer_text?: string | null
+          answer_url?: string | null
+          batch_id: string
+          brand_mentioned?: boolean | null
+          checked_at?: string | null
+          competitor_domains?: string[]
+          created_at?: string
+          domain_linked?: boolean | null
+          error_message?: string | null
+          evidence_files?: NonNullable<Json>
+          id?: string
+          model_cost_usd?: number | null
+          platform: string
+          provider_run_id?: string | null
+          provider_session_id?: string | null
+          provider_workspace_id?: string | null
+          query_text: string
+          sequence: number
+          sources?: NonNullable<Json>
+          started_at?: string | null
+          status?: string
+          user_id: string
+        }
+        Update: {
+          answer_text?: string | null
+          answer_url?: string | null
+          batch_id?: string
+          brand_mentioned?: boolean | null
+          checked_at?: string | null
+          competitor_domains?: string[]
+          created_at?: string
+          domain_linked?: boolean | null
+          error_message?: string | null
+          evidence_files?: NonNullable<Json>
+          id?: string
+          model_cost_usd?: number | null
+          platform?: string
+          provider_run_id?: string | null
+          provider_session_id?: string | null
+          provider_workspace_id?: string | null
+          query_text?: string
+          sequence?: number
+          sources?: NonNullable<Json>
+          started_at?: string | null
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "radar_browser_checks_batch_id_fkey"
+            columns: ["batch_id"]
+            isOneToOne: false
+            referencedRelation: "radar_browser_batches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       radar_keywords: {
         Row: {
           created_at: string

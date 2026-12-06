@@ -23,6 +23,8 @@ import MentionsPage from './ai-visibility/MentionsPage';
 import PromptsPage from './ai-visibility/PromptsPage';
 import SourcesPage from './ai-visibility/SourcesPage';
 import ReactMarkdown from 'react-markdown';
+import BrowserVisibilityTab from '@/components/browserVisibility/BrowserVisibilityTab';
+import { useLang } from '@/contexts/LangContext';
 
 type Project = { id: string; brand_name: string; domain: string; language: string };
 type Keyword = { id: string; keyword: string; last_checked_at: string | null };
@@ -50,6 +52,7 @@ const MODEL_LABELS: Record<string, string> = {
 };
 
 export default function AiVisibilityPage() {
+  const { lang: interfaceLang } = useLang();
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string>('');
   const [keywords, setKeywords] = useState<Keyword[]>([]);
@@ -502,7 +505,7 @@ export default function AiVisibilityPage() {
 
         {activeProject ? (
           <Tabs defaultValue="dashboard" className="space-y-4">
-            <TabsList>
+            <TabsList className="h-auto flex-wrap justify-start">
               <TabsTrigger value="dashboard">Дашборд</TabsTrigger>
               <TabsTrigger value="mentions">Позиции</TabsTrigger>
               <TabsTrigger value="prompts">Промпты</TabsTrigger>
@@ -510,7 +513,12 @@ export default function AiVisibilityPage() {
               <TabsTrigger value="strategy">GEO Стратегия</TabsTrigger>
               <TabsTrigger value="keywords">Запросы ({keywords.length})</TabsTrigger>
               <TabsTrigger value="results">Результаты ({results.length})</TabsTrigger>
+              <TabsTrigger value="browser">{interfaceLang === 'en' ? 'Real web services' : 'Реальные сервисы'}</TabsTrigger>
             </TabsList>
+
+            <TabsContent value="browser">
+              <BrowserVisibilityTab key={activeProject.id} project={activeProject} keywords={keywords} />
+            </TabsContent>
 
             <TabsContent value="dashboard" className="space-y-4">
               <div className="grid lg:grid-cols-2 gap-4">
