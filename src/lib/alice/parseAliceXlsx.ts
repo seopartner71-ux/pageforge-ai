@@ -11,21 +11,31 @@ export interface AliceRow {
   citedDomains: string[];
   brandMentioned: boolean;
   brandCited: boolean;
+  hasAnswer: boolean;
 }
 
 export interface AliceParsed {
   brand: string;
   domain: string;
+  sourceFileName: string;
   rows: AliceRow[];
+  columns: {
+    hasFrequencyColumn: boolean;
+    hasAnswerColumn: boolean;
+    hasSourcesColumn: boolean;
+  };
   totals: {
     queries: number;
     totalFrequency: number;
     totalExact: number;
+    rowsWithFrequency: number;
+    answeredQueries: number;
+    rowsWithSources: number;
     brandMentions: number;
     brandCitations: number;
     totalCitations: number;
-    visibilityPct: number;
-    citationSharePct: number;
+    visibilityPct: number | null;
+    citationSharePct: number | null;
   };
   topDomains: { domain: string; count: number; isBrand: boolean }[];
   sourceTypes: { type: string; label: string; count: number }[];
@@ -121,15 +131,11 @@ export async function parseAliceXlsx(file: File, brand: string, brandDomain: str
   const headerIdx = Math.max(0, matrix.findIndex((r) => r.some((c: any) => /^(запрос|query|keyword)$/i.test(String(c).trim()))));
   const raw = XLSX.utils.sheet_to_json<Record<string, any>>(ws, { defval: '', range: headerIdx });
 
-  if (raw.length) {
-    const first = raw[0];
-    if (!findKey(first, COL_ALIASES.aiAnswer) && !findKey(first, COL_ALIASES.sources)) {
-      throw new Error(
-        'В файле нет колонок «Ответ ИИ» и «Источники» — это обычная выгрузка ключевых слов/позиций, а не ответов Алисы. ' +
-        'Без текстов ответов Алисы посчитать упоминания бренда нельзя: загрузите выгрузку с ответами ИИ.'
-      );
-    }
-  }
+  const firstRow = raw[0] ?? {};
+  const hasFrequencyColumn = Boolean(findKey(firstRow, COL_ALIASES.frequency));
+  const hasAnswerColumn = Boolean(findKey(firstRow, COL_ALIASES.aiAnswer));
+  const hasSourcesColumn = Boolean(findKey(firstRow, COL_ALIASES.sources));
+
   const cleanDomain = brandDomain.trim().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '').toLowerCase();
   const cleanBrand = (brand || '').toLowerCase();
 
@@ -148,7 +154,7 @@ export async function parseAliceXlsx(file: File, brand: string, brandDomain: str
       const frequency = toNum(freqKey ? r[freqKey] : 0);
       const exactFrequency = toNum(exactKey ? r[exactKey] : 0);
       const phraseFrequency = toNum(phraseKey ? r[phraseKey] : 0);
-      const aiAnswer = String(aiKey ? r[aiKey] : '');
+      const aiAnswer = String(aiKey ? r[aiKey] : '').trim();
       const srcText = String(srcKey ? r[srcKey] : '');
       const sources = srcText
         .split(/[\n,;\s]+/)
@@ -157,23 +163,33 @@ export async function parseAliceXlsx(file: File, brand: string, brandDomain: str
 
       const citations = extractCitations(aiAnswer);
       const citedDomains = [...new Set([...citations.map((c) => urlDomain(c.url)), ...sources.map(urlDomain)])].filter(Boolean);
+      const hasAnswer = aiAnswer.length > 0 && aiAnswer !== '-' && aiAnswer !== '—';
 
       // strip markdown links so URL text of competitors doesn't count as a mention
       const plainAnswer = aiAnswer.replace(/\]\((https?:[^)]+)\)/g, ']');
       const brandCited = citedDomains.some((d) => isBrandDomain(d, cleanDomain));
-      const brandMentioned = brandCited || mentionsBrand(plainAnswer, cleanBrand, cleanDomain);
+      const brandMentioned = hasAnswer || brandCited
+        ? (brandCited || mentionsBrand(plainAnswer, cleanBrand, cleanDomain))
+        : false;
 
       return {
         query, frequency, exactFrequency, phraseFrequency,
         aiAnswer, sources, citations, citedDomains,
-        brandMentioned, brandCited,
+        brandMentioned, brandCited, hasAnswer,
       } as AliceRow;
     })
     .filter((r): r is AliceRow => r !== null);
 
+  if (!rows.length) {
+    throw new Error('В файле не найдена колонка «Запрос» или таблица пуста.');
+  }
+
   // Aggregations
   const totalFrequency = rows.reduce((s, r) => s + r.frequency, 0);
   const totalExact = rows.reduce((s, r) => s + r.exactFrequency, 0);
+  const rowsWithFrequency = rows.filter((r) => r.frequency > 0).length;
+  const answeredQueries = rows.filter((r) => r.hasAnswer).length;
+  const rowsWithSources = rows.filter((r) => r.citedDomains.length > 0).length;
   const brandMentions = rows.filter((r) => r.brandMentioned).length;
   const brandCitations = rows.reduce((s, r) => s + r.citedDomains.filter((d) => isBrandDomain(d, cleanDomain)).length, 0);
   const totalCitations = rows.reduce((s, r) => s + r.citedDomains.length, 0);
@@ -201,16 +217,20 @@ export async function parseAliceXlsx(file: File, brand: string, brandDomain: str
   const sourceTypes = [...typeCount.values()].sort((a, b) => b.count - a.count);
 
   return {
-    brand, domain: cleanDomain, rows,
+    brand, domain: cleanDomain, sourceFileName: file.name, rows,
+    columns: { hasFrequencyColumn, hasAnswerColumn, hasSourcesColumn },
     totals: {
       queries: rows.length,
       totalFrequency,
       totalExact,
+      rowsWithFrequency,
+      answeredQueries,
+      rowsWithSources,
       brandMentions,
       brandCitations,
       totalCitations,
-      visibilityPct: rows.length ? Math.round((brandMentions / rows.length) * 100) : 0,
-      citationSharePct: totalCitations ? Math.round((brandCitations / totalCitations) * 100) : 0,
+      visibilityPct: answeredQueries > 0 ? Math.round((brandMentions / answeredQueries) * 100) : null,
+      citationSharePct: totalCitations > 0 ? Math.round((brandCitations / totalCitations) * 100) : null,
     },
     topDomains,
     sourceTypes,

@@ -7,130 +7,160 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Upload, FileDown, Mic, Loader2, ExternalLink, CheckCircle2, XCircle, Eye, Sparkles } from 'lucide-react';
+import { Upload, FileDown, FileSpreadsheet, Mic, Loader2, Sparkles, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
-import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, ResponsiveContainer, Tooltip, Cell,
-  PieChart, Pie, Legend,
-} from 'recharts';
 import ReactMarkdown from 'react-markdown';
-import { parseAliceXlsx, type AliceParsed, type AliceRow } from '@/lib/alice/parseAliceXlsx';
+import { parseAliceXlsx } from '@/lib/alice/parseAliceXlsx';
+import {
+  applyAiEnrichment,
+  buildInitialAliceReport,
+  recomputeAliceReport,
+  type ActionStatus,
+  type AiAliceEnrichmentPayload,
+  type AliceQueryItem,
+  type AliceRelevance,
+  type AliceReportModel,
+} from '@/lib/alice/aliceAnalysis';
+import { exportAliceReportXlsx } from '@/lib/alice/exportAliceReportXlsx';
 import { exportAliceReportDocx } from '@/lib/alice/exportAliceReportDocx';
 import { AliceFormatGuide } from '@/components/alice/AliceFormatGuide';
+import { AliceAboutTab, AliceQualityTab, AliceSummaryTab } from '@/components/alice/AliceOverviewTabs';
+import { AliceQueriesTab } from '@/components/alice/AliceQueriesTab';
+import { AliceClustersTab, AliceGlossaryTab, AlicePlanTab, AliceSourcesTab, AliceTopicsTab } from '@/components/alice/AliceStructureTabs';
 import { supabase } from '@/integrations/supabase/client';
-
-const PIE_COLORS = ['hsl(var(--primary))', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#06B6D4', '#EC4899', '#6B7280'];
 
 export default function AliceVisibilityPage() {
   const [brand, setBrand] = useState('');
   const [domain, setDomain] = useState('');
-  const [data, setData] = useState<AliceParsed | null>(null);
+  const [niche, setNiche] = useState('');
+  const [region, setRegion] = useState('');
+  const [report, setReport] = useState<AliceReportModel | null>(null);
+  const [activeTab, setActiveTab] = useState('summary');
   const [loading, setLoading] = useState(false);
-  const [exporting, setExporting] = useState(false);
-  const [viewRow, setViewRow] = useState<AliceRow | null>(null);
-  const [geoPlan, setGeoPlan] = useState('');
-  const [planLoading, setPlanLoading] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [exportingXlsx, setExportingXlsx] = useState(false);
+  const [exportingDocx, setExportingDocx] = useState(false);
+  const [viewRow, setViewRow] = useState<AliceQueryItem | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   async function handleFile(file: File) {
     if (!domain.trim() || !brand.trim()) { toast.error('Укажите название и домен бренда'); return; }
     setLoading(true);
-    setGeoPlan('');
     try {
       const parsed = await parseAliceXlsx(file, brand.trim(), domain.trim());
-      setData(parsed);
+      const initial = buildInitialAliceReport(parsed, { niche, region });
+      setReport(initial);
+      setActiveTab(initial.dataQuality.measurementReliable ? 'summary' : 'quality');
       toast.success(`Загружено: ${parsed.totals.queries} запросов`);
     } catch (e: any) {
       toast.error(e.message || 'Не удалось распарсить файл');
     } finally {
       setLoading(false);
+      if (fileRef.current) fileRef.current.value = '';
     }
   }
 
-  async function handleExport() {
-    if (!data) return;
-    setExporting(true);
-    try {
-      await exportAliceReportDocx(
-        data,
-        `alisa-${data.domain}-${new Date().toISOString().slice(0, 10)}.docx`,
-        geoPlan || undefined,
-      );
-      toast.success('Отчёт Word сформирован');
-    } catch (e: any) {
-      toast.error(e.message || 'Ошибка экспорта');
-    } finally { setExporting(false); }
+  function handleChangeRelevance(index: number, relevance: AliceRelevance) {
+    setReport((prev) => {
+      if (!prev) return prev;
+      const updatedQueries = prev.queries.map((q) => {
+        if (q.index !== index) return q;
+        return {
+          ...q,
+          relevance,
+          cluster: relevance === 'Вне профиля' ? 'Вне профиля / шум' : q.cluster,
+          topic: relevance === 'Вне профиля' ? 'Вне профиля / шум' : q.topic,
+        };
+      });
+      return recomputeAliceReport({ ...prev, queries: updatedQueries });
+    });
   }
 
-  async function generateGeoPlan() {
-    if (!data) return;
-    setPlanLoading(true);
-    setGeoPlan('');
+  function handleChangeActionStatus(idx: number, status: ActionStatus) {
+    setReport((prev) => {
+      if (!prev) return prev;
+      const actionPlan = prev.actionPlan.map((st, i) => (i === idx ? { ...st, status } : st));
+      return { ...prev, actionPlan };
+    });
+  }
+
+  async function handleAiEnrich() {
+    if (!report) return;
+    setAiLoading(true);
     try {
       const { data: sess } = await supabase.auth.getSession();
       const token = sess.session?.access_token;
       if (!token) { toast.error('Требуется вход'); return; }
 
-      const compact = {
-        brand: data.brand,
-        domain: data.domain,
-        totals: data.totals,
-        topDomains: data.topDomains.slice(0, 20),
-        sourceTypes: data.sourceTypes,
-        noMentionQueries: data.rows.filter((r) => !r.brandMentioned).slice(0, 25)
-          .map((r) => ({ query: r.query, frequency: r.frequency, citedDomains: r.citedDomains.slice(0, 5) })),
-        mentionQueries: data.rows.filter((r) => r.brandMentioned).slice(0, 15)
-          .map((r) => ({ query: r.query, frequency: r.frequency })),
-      };
-
-      const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/generate-alice-geo-plan`;
+      const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/alice-expert-analyze`;
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ brand: data.brand, domain: data.domain, language: 'ru', data: compact }),
+        body: JSON.stringify({
+          brand: report.brand,
+          domain: report.domain,
+          niche: niche.trim() || report.niche,
+          region: region.trim() || report.region,
+          data_quality: {
+            measurementReliable: report.dataQuality.measurementReliable,
+            overallStatus: report.dataQuality.overallStatus,
+            totals: report.parsed.totals,
+            checks: report.dataQuality.checks.map((c) => ({ check: c.check, observed: c.observed, status: c.status })),
+          },
+          top_domains: report.parsed.topDomains.slice(0, 15),
+          source_types: report.parsed.sourceTypes,
+          queries: report.queries.map((q) => ({
+            index: q.index,
+            query: q.query,
+            frequency: q.frequency,
+            brandStatus: q.brandStatus,
+            domainCitations: q.domainCitations,
+          })),
+        }),
       });
-      if (!res.ok || !res.body) {
-        const t = await res.text().catch(() => '');
-        throw new Error(`HTTP ${res.status}: ${t.slice(0, 200)}`);
-      }
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || `HTTP ${res.status}`);
 
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = '';
-      let acc = '';
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const lines = buf.split('\n');
-        buf = lines.pop() || '';
-        for (const line of lines) {
-          if (!line.startsWith('data: ')) continue;
-          const payload = line.slice(6).trim();
-          if (!payload || payload === '[DONE]') continue;
-          try {
-            const json = JSON.parse(payload);
-            const delta = json.choices?.[0]?.delta?.content || '';
-            if (delta) { acc += delta; setGeoPlan(acc); }
-          } catch { /* ignore */ }
-        }
-      }
-      toast.success('GEO-план готов');
+      const enriched = applyAiEnrichment(
+        { ...report, niche: niche.trim() || report.niche, region: region.trim() || report.region },
+        payload as AiAliceEnrichmentPayload,
+      );
+      setReport(enriched);
+      if (!niche.trim() && enriched.niche) setNiche(enriched.niche);
+      toast.success(`Экспертный разбор готов: ${enriched.summary.activeClusters} кластеров, ${enriched.summary.targetPages} страниц-целей`);
     } catch (e: any) {
-      toast.error(e.message || 'Не удалось сгенерировать план');
+      toast.error(e.message || 'Не удалось выполнить ИИ-разбор');
     } finally {
-      setPlanLoading(false);
+      setAiLoading(false);
     }
   }
 
-  const topQueriesChart = data
-    ? [...data.rows].sort((a, b) => b.frequency - a.frequency).slice(0, 10).map((r) => ({
-        name: r.query.length > 28 ? r.query.slice(0, 28) + '…' : r.query,
-        freq: r.frequency, mentioned: r.brandMentioned,
-      }))
-    : [];
+  async function handleExportXlsx() {
+    if (!report) return;
+    setExportingXlsx(true);
+    try {
+      await exportAliceReportXlsx(report);
+      toast.success('Клиентский отчёт Excel сформирован');
+    } catch (e: any) {
+      toast.error(e.message || 'Ошибка экспорта Excel');
+    } finally {
+      setExportingXlsx(false);
+    }
+  }
+
+  async function handleExportDocx() {
+    if (!report) return;
+    setExportingDocx(true);
+    try {
+      await exportAliceReportDocx(report);
+      toast.success('Отчёт Word сформирован');
+    } catch (e: any) {
+      toast.error(e.message || 'Ошибка экспорта Word');
+    } finally {
+      setExportingDocx(false);
+    }
+  }
 
   return (
     <div className="min-h-screen bg-background">
@@ -142,28 +172,36 @@ export default function AliceVisibilityPage() {
             Видимость в ответах Алисы
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Профессиональный анализ упоминаний бренда в ответах Яндекс Алисы по семантическому ядру.
+            Экспертный разбор выгрузки по ответам Яндекс Алисы с проверкой качества данных, кластеризацией и клиентским отчётом Excel/Word.
           </p>
         </div>
 
         <PageDescription
           items={[
-            { label: 'Что это', text: 'Анализ выгрузки из Яндекс Метрики/AI-инструмента: какие ваши запросы Алиса знает, кого цитирует, где упоминает ваш бренд.' },
+            { label: 'Что это', text: 'Экспертный разбор выгрузки по ответам Алисы: проверка достоверности замера, кластеры, страницы-цели P1–P3 и дорожная карта.' },
             { label: 'Что загружать', text: 'XLSX с колонками: Запрос, Частотность, "!Частотность", "[!Частотность]", Ответ ИИ, Источники.' },
-            { label: 'Что получаете', text: 'Дашборд с метриками видимости, топ-конкурентами, типизацией источников + Word-отчёт для клиента.' },
+            { label: 'Что получаете', text: '8-вкладочный отчёт Excel с формулами и фильтрами (бренд «Системное SEO») + обновлённый отчёт Word.' },
           ]}
         />
 
         <Card className="p-4 space-y-3">
           <AliceFormatGuide />
-          <div className="grid md:grid-cols-3 gap-3">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div>
               <Label className="text-xs">Название бренда</Label>
-              <Input value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="Ренессанс Косметик" />
+              <Input value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="Доктор ОСТ" />
             </div>
             <div>
               <Label className="text-xs">Домен бренда</Label>
-              <Input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="ren-cosm.ru" />
+              <Input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="dr-ost.ru" />
+            </div>
+            <div>
+              <Label className="text-xs">Ниша / профиль компании</Label>
+              <Input value={niche} onChange={(e) => setNiche(e.target.value)} placeholder="медцентр, суставы и позвоночник" />
+            </div>
+            <div>
+              <Label className="text-xs">Регион замера</Label>
+              <Input value={region} onChange={(e) => setRegion(e.target.value)} placeholder="Челябинск" />
             </div>
             <div className="flex items-end">
               <input
@@ -176,17 +214,27 @@ export default function AliceVisibilityPage() {
               </Button>
             </div>
           </div>
-          {data && (
-            <div className="flex justify-end">
-              <Button variant="outline" onClick={handleExport} disabled={exporting}>
-                {exporting ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <FileDown className="w-4 h-4 mr-1" />}
-                Скачать отчёт Word
+          {report && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/60">
+              <Button size="sm" variant="secondary" onClick={handleAiEnrich} disabled={aiLoading}>
+                {aiLoading ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Sparkles className="w-4 h-4 mr-1.5 text-primary" />}
+                {aiLoading ? 'ИИ разбирает запросы и темы…' : report.aiEnriched ? 'Повторить ИИ-разбор' : 'Выполнить экспертный ИИ-разбор'}
               </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" onClick={handleExportXlsx} disabled={exportingXlsx}>
+                  {exportingXlsx ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <FileSpreadsheet className="w-4 h-4 mr-1.5" />}
+                  Скачать отчёт Excel
+                </Button>
+                <Button size="sm" variant="outline" onClick={handleExportDocx} disabled={exportingDocx}>
+                  {exportingDocx ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <FileDown className="w-4 h-4 mr-1.5" />}
+                Скачать отчёт Word
+                </Button>
+              </div>
             </div>
           )}
         </Card>
 
-        {!data ? (
+        {!report ? (
           <Card className="p-12 text-center space-y-3">
             <Mic className="w-12 h-12 text-primary/40 mx-auto" />
             <h2 className="text-lg font-semibold">Загрузите файл XLSX</h2>
@@ -196,177 +244,79 @@ export default function AliceVisibilityPage() {
           </Card>
         ) : (
           <>
-            {/* KPI cards */}
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-              <Kpi label="Запросов" value={data.totals.queries} accent="primary" />
-              <Kpi label="Частотность" value={data.totals.totalFrequency.toLocaleString('ru-RU')} accent="muted" />
-              <Kpi label="Упоминаний" value={`${data.totals.brandMentions}/${data.totals.queries}`} accent="primary" />
-              <Kpi label="Видимость" value={`${data.totals.visibilityPct}%`} accent={data.totals.visibilityPct >= 50 ? 'good' : data.totals.visibilityPct >= 30 ? 'warn' : 'bad'} />
-              <Kpi label="Доля цитат" value={`${data.totals.citationSharePct}%`} accent={data.totals.citationSharePct >= 20 ? 'good' : 'warn'} />
+            {!report.dataQuality.measurementReliable && (
+              <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-semibold text-amber-300">Данные выгрузки неполные: </span>
+                  <span className="text-muted-foreground">{report.dataQuality.verdict}</span>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
+              <Kpi label="Запросов" value={report.summary.totalQueries} accent="primary" />
+              <Kpi
+                label="Видимость"
+                value={report.parsed.totals.visibilityPct === null ? 'Нет данных' : `${report.parsed.totals.visibilityPct}%`}
+                accent={report.parsed.totals.visibilityPct === null ? 'warn' : report.parsed.totals.visibilityPct >= 50 ? 'good' : report.parsed.totals.visibilityPct >= 30 ? 'warn' : 'bad'}
+              />
+              <Kpi
+                label="Доля цитат"
+                value={report.parsed.totals.citationSharePct === null ? 'Нет данных' : `${report.parsed.totals.citationSharePct}%`}
+                accent={report.parsed.totals.citationSharePct === null ? 'warn' : report.parsed.totals.citationSharePct >= 20 ? 'good' : 'warn'}
+              />
+              <Kpi label="Кластеров" value={report.summary.activeClusters} accent="muted" />
+              <Kpi label="Страниц-целей" value={report.summary.targetPages} accent="primary" />
+              <Kpi label="Приоритет P1" value={`${report.summary.p1Count} (${Math.round(report.summary.p1Share * 100)}%)`} accent="good" />
             </div>
 
-            <Tabs defaultValue="dashboard" className="space-y-4">
-              <TabsList>
-                <TabsTrigger value="dashboard">Дашборд</TabsTrigger>
-                <TabsTrigger value="queries">Запросы ({data.rows.length})</TabsTrigger>
-                <TabsTrigger value="domains">Источники ({data.topDomains.length})</TabsTrigger>
-                <TabsTrigger value="types">Типы источников</TabsTrigger>
-                <TabsTrigger value="strategy">GEO Стратегия</TabsTrigger>
+            <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+              <TabsList className="flex flex-wrap h-auto gap-1 justify-start">
+                <TabsTrigger value="about">О проекте</TabsTrigger>
+                <TabsTrigger value="summary">Резюме</TabsTrigger>
+                <TabsTrigger value="quality">
+                  Качество данных
+                  {report.dataQuality.overallStatus !== 'ok' && (
+                    <Badge variant={report.dataQuality.overallStatus === 'fail' ? 'destructive' : 'secondary'} className="ml-1.5 text-[10px] px-1.5 py-0">
+                      !
+                    </Badge>
+                  )}
+                </TabsTrigger>
+                <TabsTrigger value="queries">Запросы ({report.queries.length})</TabsTrigger>
+                <TabsTrigger value="clusters">Кластеры ({report.clusters.length})</TabsTrigger>
+                <TabsTrigger value="topics">Темы и страницы ({report.summary.targetPages})</TabsTrigger>
+                <TabsTrigger value="plan">План работ</TabsTrigger>
+                <TabsTrigger value="glossary">Словарь</TabsTrigger>
+                <TabsTrigger value="sources">Источники ({report.parsed.topDomains.length})</TabsTrigger>
               </TabsList>
 
-              <TabsContent value="dashboard" className="space-y-4">
-                <div className="grid lg:grid-cols-2 gap-4">
-                  <Card className="p-4">
-                    <h3 className="text-sm font-semibold mb-3">Топ-10 запросов по частотности</h3>
-                    <div className="h-[340px]">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={topQueriesChart} layout="vertical" margin={{ left: 10 }}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                          <XAxis type="number" tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} />
-                          <YAxis type="category" dataKey="name" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} width={150} />
-                          <Tooltip contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))' }} />
-                          <Bar dataKey="freq" radius={[0, 4, 4, 0]}>
-                            {topQueriesChart.map((d, i) => (
-                              <Cell key={i} fill={d.mentioned ? 'hsl(var(--primary))' : '#9CA3AF'} />
-                            ))}
-                          </Bar>
-                        </BarChart>
-                      </ResponsiveContainer>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground mt-2">
-                      <span className="inline-block w-2 h-2 rounded-sm bg-primary mr-1" /> бренд упомянут{' '}
-                      <span className="inline-block w-2 h-2 rounded-sm bg-gray-400 ml-3 mr-1" /> не упомянут
-                    </p>
-                  </Card>
-
-                  <Card className="p-4">
-                    <h3 className="text-sm font-semibold mb-3">Топ-цитируемые домены</h3>
-                    <div className="space-y-2 max-h-[340px] overflow-auto">
-                      {data.topDomains.slice(0, 12).map((d) => (
-                        <div key={d.domain} className="flex items-center justify-between text-sm border-b py-1.5">
-                          <span className="truncate flex items-center gap-2">
-                            {d.isBrand && <Badge className="bg-emerald-500/15 text-emerald-600 border-0 text-[10px]">ВАШ</Badge>}
-                            <span className={d.isBrand ? 'font-medium' : ''}>{d.domain}</span>
-                          </span>
-                          <Badge variant="secondary" className="tabular-nums">{d.count}</Badge>
-                        </div>
-                      ))}
-                    </div>
-                  </Card>
-                </div>
+              <TabsContent value="about">
+                <AliceAboutTab report={report} onNavigateTab={setActiveTab} />
               </TabsContent>
-
+              <TabsContent value="summary">
+                <AliceSummaryTab report={report} />
+              </TabsContent>
+              <TabsContent value="quality">
+                <AliceQualityTab report={report} />
+              </TabsContent>
               <TabsContent value="queries">
-                <Card className="p-0 overflow-hidden">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Запрос</TableHead>
-                        <TableHead className="w-[110px] text-right">Частотн.</TableHead>
-                        <TableHead className="w-[90px] text-center">Бренд</TableHead>
-                        <TableHead className="w-[90px] text-center">Цитата</TableHead>
-                        <TableHead className="w-[80px] text-center">Источн.</TableHead>
-                        <TableHead className="w-[60px]" />
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {data.rows.map((r, i) => (
-                        <TableRow key={i} className="cursor-pointer" onClick={() => setViewRow(r)}>
-                          <TableCell className="max-w-[360px] truncate">{r.query}</TableCell>
-                          <TableCell className="text-right tabular-nums">{r.frequency.toLocaleString('ru-RU')}</TableCell>
-                          <TableCell className="text-center">
-                            {r.brandMentioned ? <CheckCircle2 className="w-4 h-4 text-emerald-500 mx-auto" /> : <XCircle className="w-4 h-4 text-muted-foreground mx-auto" />}
-                          </TableCell>
-                          <TableCell className="text-center">
-                            {r.brandCited ? <CheckCircle2 className="w-4 h-4 text-emerald-500 mx-auto" /> : <XCircle className="w-4 h-4 text-muted-foreground mx-auto" />}
-                          </TableCell>
-                          <TableCell className="text-center tabular-nums text-xs">{r.citedDomains.length}</TableCell>
-                          <TableCell><Eye className="w-4 h-4 text-muted-foreground" /></TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </Card>
+                <AliceQueriesTab report={report} onChangeRelevance={handleChangeRelevance} onInspectRow={setViewRow} />
               </TabsContent>
-
-              <TabsContent value="domains">
-                <Card className="p-0 overflow-hidden">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Домен</TableHead>
-                        <TableHead className="w-[140px] text-center">Цитирований</TableHead>
-                        <TableHead className="w-[80px] text-right" />
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {data.topDomains.map((d) => (
-                        <TableRow key={d.domain}>
-                          <TableCell className="flex items-center gap-2">
-                            {d.isBrand && <Badge className="bg-emerald-500/15 text-emerald-600 border-0 text-[10px]">ВАШ</Badge>}
-                            <span className={d.isBrand ? 'font-semibold' : ''}>{d.domain}</span>
-                          </TableCell>
-                          <TableCell className="text-center tabular-nums">{d.count}</TableCell>
-                          <TableCell className="text-right">
-                            <a href={`https://${d.domain}`} target="_blank" rel="noreferrer" className="text-primary hover:underline">
-                              <ExternalLink className="w-3.5 h-3.5 inline" />
-                            </a>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </Card>
+              <TabsContent value="clusters">
+                <AliceClustersTab report={report} />
               </TabsContent>
-
-              <TabsContent value="types">
-                <Card className="p-4">
-                  <div className="h-[340px]">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie data={data.sourceTypes} dataKey="count" nameKey="label" outerRadius={120} label>
-                          {data.sourceTypes.map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
-                        </Pie>
-                        <Tooltip contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))' }} />
-                        <Legend />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </div>
-                </Card>
+              <TabsContent value="topics">
+                <AliceTopicsTab report={report} />
               </TabsContent>
-
-              <TabsContent value="strategy">
-                <Card className="p-4 space-y-3">
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <div>
-                      <h3 className="text-sm font-semibold flex items-center gap-2">
-                        <Sparkles className="w-4 h-4 text-primary" />
-                        GEO-стратегия для Яндекс Алисы
-                      </h3>
-                      <p className="text-xs text-muted-foreground mt-1">
-                        ИИ-план на 30/60/90 дней на основе данных аудита. Включается в Word-отчёт после генерации.
-                      </p>
-                    </div>
-                    <Button size="sm" onClick={generateGeoPlan} disabled={planLoading}>
-                      {planLoading ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Sparkles className="w-4 h-4 mr-1" />}
-                      {geoPlan ? 'Перегенерировать' : 'Сгенерировать план'}
-                    </Button>
-                  </div>
-                  {geoPlan ? (
-                    <div className="prose prose-sm dark:prose-invert max-w-none bg-muted/30 rounded p-4 border border-border">
-                      <ReactMarkdown>{geoPlan}</ReactMarkdown>
-                    </div>
-                  ) : !planLoading ? (
-                    <div className="text-sm text-muted-foreground py-8 text-center border border-dashed rounded">
-                      Нажмите «Сгенерировать план», чтобы получить пошаговую GEO-стратегию роста видимости в Алисе.
-                    </div>
-                  ) : (
-                    <div className="text-sm text-muted-foreground py-8 text-center">
-                      <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2" />
-                      Генерируем стратегию…
-                    </div>
-                  )}
-                </Card>
+              <TabsContent value="plan">
+                <AlicePlanTab report={report} onChangeStatus={handleChangeActionStatus} />
+              </TabsContent>
+              <TabsContent value="glossary">
+                <AliceGlossaryTab report={report} />
+              </TabsContent>
+              <TabsContent value="sources">
+                <AliceSourcesTab report={report} />
               </TabsContent>
             </Tabs>
           </>
@@ -381,25 +331,26 @@ export default function AliceVisibilityPage() {
               <div className="space-y-3 text-sm">
                 <div className="flex flex-wrap gap-2">
                   <Badge variant="outline">Частотность: {viewRow.frequency.toLocaleString('ru-RU')}</Badge>
-                  <Badge variant={viewRow.brandMentioned ? 'default' : 'secondary'}>
-                    {viewRow.brandMentioned ? 'Бренд упомянут' : 'Бренд не упомянут'}
+                  <Badge variant={viewRow.brandStatus === 'Да' ? 'default' : 'secondary'}>
+                    {viewRow.brandStatus === 'Да' ? 'Бренд упомянут' : viewRow.brandStatus === 'Нет' ? 'Бренд не упомянут' : 'Нет ответа Алисы в выгрузке'}
                   </Badge>
-                  {viewRow.brandCited && <Badge className="bg-emerald-500/15 text-emerald-600 border-0">Цитирован домен</Badge>}
+                  <Badge variant="outline">{viewRow.cluster} · {viewRow.priority}</Badge>
+                  {viewRow.raw.brandCited && <Badge className="bg-emerald-500/15 text-emerald-500 border-0">Цитирован домен</Badge>}
                 </div>
                 <div>
                   <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Ответ Алисы</h4>
                   <div className="prose prose-sm dark:prose-invert max-w-none bg-muted/40 rounded p-3">
-                    <ReactMarkdown>{viewRow.aiAnswer || '—'}</ReactMarkdown>
+                    <ReactMarkdown>{viewRow.raw.aiAnswer || 'Текст ответа Алисы отсутствует в загруженной выгрузке.'}</ReactMarkdown>
                   </div>
                 </div>
-                {viewRow.citedDomains.length > 0 && (
+                {viewRow.raw.citedDomains.length > 0 && (
                   <div>
                     <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
-                      Цитируемые домены ({viewRow.citedDomains.length})
+                      Цитируемые домены ({viewRow.raw.citedDomains.length})
                     </h4>
                     <div className="flex flex-wrap gap-1.5">
-                      {viewRow.citedDomains.map((d) => (
-                        <Badge key={d} variant={d === data?.domain || d.endsWith('.' + data?.domain) ? 'default' : 'secondary'}>
+                      {viewRow.raw.citedDomains.map((d) => (
+                        <Badge key={d} variant={d === report?.domain || d.endsWith('.' + report?.domain) ? 'default' : 'secondary'}>
                           {d}
                         </Badge>
                       ))}
