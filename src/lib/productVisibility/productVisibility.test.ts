@@ -65,3 +65,33 @@ describe('товарная видимость: приоритеты и план'
     expect(buildTasks([])).toEqual([]);
   });
 });
+
+describe('товарная видимость: клиентский Excel', () => {
+  const mk = (headers: string[], rows: unknown[][]) => {
+    const { rows: r, quality } = normalizeSearch({ name: 's', headerRow: 0, headers, rows }, autoMap(headers));
+    const metrics = { version: 1 as const, search: computeSearch(r), price: null, market: null, cross: null };
+    const issues = buildIssues(metrics);
+    return { id: '1', user_id: 'u', project_id: null, domain: 'shop.ru', title: 't', period_label: 'дек', period_start: null, regions: 'Центр', specialist_comment: '', status: 'ready',
+      sources: [{ kind: 'search_visibility' as const, fileName: 'v.xlsx', size: 1, format: 'xlsx', sheet: 's', rows: r.length, columns: headers, mapping: autoMap(headers), storagePath: null, periodHint: null, quality }],
+      metrics, issues, tasks: buildTasks(issues), ai: null, ai_status: 'none' as const, ai_error: null, report_settings: {}, created_at: new Date().toISOString(), updated_at: '' };
+  };
+  it('экспертный формат: вкладки, бренд и CTR формулой', async () => {
+    const { buildStudyXlsxBuffer } = await import('./exportXlsx');
+    const ExcelJS = (await import('exceljs')).default;
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await buildStudyXlsxBuffer(mk(['Запрос', 'Всего показов', 'Всего кликов', 'Список страниц'], [['a', 100, 3, 'https://shop.ru/c/a'], ['b', 50, 0, 'https://shop.ru/c/b']]) as any));
+    const names = wb.worksheets.map((w) => w.name);
+    expect(names.slice(0, 4)).toEqual(['О проекте', 'Резюме', 'Качество данных', 'Проблемы']);
+    expect(names).toContain('Запросы'); expect(names).toContain('План работ'); expect(names).toContain('Словарь');
+    expect(names).not.toContain('Цены');
+    expect(String((wb.getWorksheet('Запросы')!.getCell('G5').value as any).formula)).toContain('F5');
+    expect(wb.creator).toBe('Системное SEO');
+    const text = JSON.stringify(wb.worksheets.map((w) => w.getSheetValues()));
+    expect(text).not.toMatch(/SEO-Аудит|PageForge/);
+  });
+  it('нет кликов в выгрузке — CTR «нет данных», проверка не пройдена', async () => {
+    const { buildQualityChecks } = await import('./exportXlsx');
+    const checks = buildQualityChecks(mk(['Запрос', 'Всего показов'], [['a', 10]]) as any);
+    expect(checks.find((c) => c.check.startsWith('Наличие показов'))!.status).toBe('fail');
+  });
+});

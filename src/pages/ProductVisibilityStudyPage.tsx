@@ -98,7 +98,7 @@ export default function ProductVisibilityStudyPage() {
               {aiPolling ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Sparkles className="w-4 h-4 mr-1 text-primary" />}
               {aiPolling ? 'ИИ анализирует…' : study.ai ? 'Обновить выводы ИИ' : 'Экспертные выводы ИИ'}
             </Button>
-            <Button size="sm" onClick={() => exportStudyXlsx(study).catch((e) => toast.error(e.message))}><FileSpreadsheet className="w-4 h-4 mr-1" />Скачать XLSX</Button>
+            <Button size="sm" onClick={() => exportStudyXlsx(study).catch((e) => toast.error(e.message))}><FileSpreadsheet className="w-4 h-4 mr-1" />Скачать отчёт Excel</Button>
           </div>
         </div>
         {warnings.map((w) => <div key={w} className="text-xs flex gap-2 rounded border border-border bg-muted/40 p-2"><AlertTriangle className="w-4 h-4 text-primary shrink-0" />{w}</div>)}
