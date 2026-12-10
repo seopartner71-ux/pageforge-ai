@@ -2695,6 +2695,87 @@ export type Database = {
         }
         Relationships: []
       }
+      product_visibility_studies: {
+        Row: {
+          ai: Json | null
+          ai_error: string | null
+          ai_status: string
+          created_at: string
+          domain: string
+          id: string
+          issues: NonNullable<Json>
+          metrics: Json | null
+          period_end: string | null
+          period_label: string
+          period_start: string | null
+          project_id: string | null
+          regions: string
+          report_settings: NonNullable<Json>
+          sources: NonNullable<Json>
+          specialist_comment: string
+          status: string
+          tasks: NonNullable<Json>
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          ai?: Json | null
+          ai_error?: string | null
+          ai_status?: string
+          created_at?: string
+          domain: string
+          id?: string
+          issues?: NonNullable<Json>
+          metrics?: Json | null
+          period_end?: string | null
+          period_label?: string
+          period_start?: string | null
+          project_id?: string | null
+          regions?: string
+          report_settings?: NonNullable<Json>
+          sources?: NonNullable<Json>
+          specialist_comment?: string
+          status?: string
+          tasks?: NonNullable<Json>
+          title: string
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          ai?: Json | null
+          ai_error?: string | null
+          ai_status?: string
+          created_at?: string
+          domain?: string
+          id?: string
+          issues?: NonNullable<Json>
+          metrics?: Json | null
+          period_end?: string | null
+          period_label?: string
+          period_start?: string | null
+          project_id?: string | null
+          regions?: string
+          report_settings?: NonNullable<Json>
+          sources?: NonNullable<Json>
+          specialist_comment?: string
+          status?: string
+          tasks?: NonNullable<Json>
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "product_visibility_studies_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           company_name: string | null
