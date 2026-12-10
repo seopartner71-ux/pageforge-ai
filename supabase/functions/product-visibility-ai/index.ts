@@ -36,6 +36,7 @@ const INSTRUCTIONS = `Ты — Senior SEO-консультант агентст�
 4. Различай «подтверждённую проблему», «аномалию» и «гипотезу» — не выдавай гипотезу за факт. Учитывай пометки о малой выборке.
 5. Никаких гарантий роста трафика/позиций, маркетинговых штампов и общих советов без привязки к данным. Не повторяй одну рекомендацию дважды.
 6. Если выгрузки за разные периоды — не сравнивай их абсолютные значения.
+В тексте НЕ пиши технические id проблем — только их смысл; id указывай лишь в полях issue_ids / issue_id.
 Структура: executive_summary — 4–6 предложений для SEO-специалиста; key_findings — 3–6 главных выводов с взаимосвязями между показателями; growth_points — 2–5 точек роста; recommendations — по одной конкретной рекомендации на каждую важную проблему (что сделать в первую очередь и почему); client_summary — 3–5 предложений простым языком для владельца магазина; limitations — ограничения данных.`;
 
 Deno.serve(async (req) => {
@@ -47,7 +48,7 @@ Deno.serve(async (req) => {
   if (!user) return json({ error: "Требуется авторизация" }, 401);
   const admin = createClient(supabaseUrl, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const [{ data: prof }, { data: roles }] = await Promise.all([
-    admin.from("profiles").select("is_approved").eq("id", user.id).maybeSingle(),
+    admin.from("profiles").select("is_approved").eq("user_id", user.id).maybeSingle(),
     admin.from("user_roles").select("role").eq("user_id", user.id),
   ]);
   if (!prof?.is_approved && !(roles ?? []).some((r) => r.role === "admin")) return json({ error: "Аккаунт ожидает одобрения администратором" }, 403);
@@ -90,7 +91,9 @@ Deno.serve(async (req) => {
         else if (ev.type === "response.output_text.done" && typeof ev.text === "string" && !text) text = ev.text;
       }
       const out = JSON.parse(text.trim());
-      const stripUrls = (s: string) => s.replace(/https?:\/\/[^\s)»"]+/g, (u) => (allowedUrls.has(u) ? u : "[ссылка удалена: нет в данных]"));
+      const idAlt = [...allowedIds].map((x) => String(x).replace(/[^a-z0-9_]/gi, "")).filter(Boolean).join("|");
+      const idGroup = idAlt ? new RegExp(`\\s*\\((?:\\s*(?:${idAlt})\\s*[,;]?)+\\)`, "g") : null;
+      const stripUrls = (s: string) => (idGroup ? s.replace(idGroup, "") : s).replace(/https?:\/\/[^\s)»"]+/g, (u) => (allowedUrls.has(u) ? u : "[ссылка удалена: нет в данных]"));
       const fix = (arr: any[]) => (arr ?? []).map((x) => ({ text: stripUrls(String(x.text)), issue_ids: (x.issue_ids ?? []).filter((id: string) => allowedIds.has(id)) }));
       const ai = {
         generated_at: new Date().toISOString(), model: MODEL_ID,

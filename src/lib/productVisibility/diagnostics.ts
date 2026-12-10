@@ -77,13 +77,14 @@ export function buildIssues(m: StudyMetrics): Issue[] {
     if (T.ctr !== null && T.clicks) {
       const imps = s.queries.map((q) => q.impressions ?? 0).filter((v) => v > 0);
       const med = median(imps) ?? 0;
-      const good = s.queries.filter((q) => (q.clicks ?? 0) > 0 && q.ctr !== null && q.ctr >= T.ctr! * 2 && (q.impressions ?? 0) <= Math.max(med, 3));
+      const lim = Math.max(med, 3);
+      const good = s.queries.filter((q) => (q.clicks ?? 0) > 0 && q.ctr !== null && q.ctr >= T.ctr! * 2 && (q.impressions ?? 0) <= lim);
       if (good.length >= 3) {
         const conf: Confidence = 'hypothesis';
         out.push({
           id: 'good_ctr_low_imp', source: 'search_visibility', workArea: 'Расширение видимости',
           title: 'Товары с хорошим откликом, но малым числом показов',
-          description: `${good.length} запросов дают CTR вдвое выше среднего при показах не выше медианы (${n0(med)}). Это кандидаты на рост видимости.`,
+          description: `${good.length} запросов дают CTR вдвое выше среднего при показах не больше ${n0(lim)} (медиана показов на запрос — ${n0(med)}). Это кандидаты на рост видимости.`,
           evidence: [{ label: 'Средний CTR', value: pct(T.ctr, 2) }, { label: 'Медиана показов на запрос', value: n0(med) }],
           affected: good.length, affectedUnit: 'запросов',
           examples: good.slice(0, 8).map((q) => ({ label: q.query, url: q.urls[0], value: `${n0(q.impressions)} пок., ${n0(q.clicks)} кл.` })),
