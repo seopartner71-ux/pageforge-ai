@@ -6,6 +6,7 @@ import type { Study } from './store';
 import { CONFIDENCE_LABELS, KIND_LABELS, PRIORITY_LABELS, TASK_STATUS_LABELS, type Issue } from './types';
 import { QUERY_CLASS_LABELS } from './metrics';
 import { renderHBarChartPng } from '../docx/charts';
+import { buildTabInsights, type TabInsight } from './insights';
 
 export const REPORT_BRAND = 'Системное SEO';
 const NAVY = 'FF1F3A5F', TEAL = 'FF2E7D8C', SUBTITLE = 'FF555555', RAW_BLUE = 'FF0000FF', BLACK = 'FF000000', WHITE = 'FFFFFFFF';
@@ -17,6 +18,15 @@ function title(ws: ExcelJS.Worksheet, t: string, sub: string, last: string) {
   ws.mergeCells(`A2:${last}2`);
   const c = ws.getCell('A2'); c.value = sub; c.font = { name: 'Arial', size: 10, color: { argb: SUBTITLE } }; c.alignment = { wrapText: true, vertical: 'top' };
   ws.getRow(2).height = sub.length > 160 ? 44 : 30;
+}
+function analysis(ws: ExcelJS.Worksheet, ins: TabInsight | undefined, last: string) {
+  if (!ins) return;
+  ws.mergeCells(`A3:${last}3`);
+  const c = ws.getCell('A3');
+  const text = [`Как читать: ${ins.read}`, ...ins.findings.map((x) => `• ${x}`)].join('\n');
+  c.value = text; c.font = { name: 'Arial', size: 10, color: { argb: BLACK } };
+  c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: TOTAL_BG } }; c.alignment = { wrapText: true, vertical: 'top' };
+  ws.getRow(3).height = Math.min(400, 16 * (ins.findings.length + 1) + Math.ceil(text.length / 160) * 14 + 8);
 }
 function section(c: ExcelJS.Cell, t: string) { c.value = t; c.font = { name: 'Arial', size: 11, bold: true, color: { argb: TEAL } }; }
 function header(row: ExcelJS.Row, vals: string[]) {
@@ -75,6 +85,7 @@ export async function buildStudyXlsxBuffer(s: Study): Promise<ArrayBuffer> {
   const wb = new ExcelJS.Workbook(); wb.creator = REPORT_BRAND; wb.company = REPORT_BRAND; wb.created = new Date();
   const m = s.metrics, sr = m?.search ?? null, pr = m?.price ?? null, mk = m?.market ?? null;
   const date = new Date(s.created_at).toLocaleDateString('ru-RU');
+  const ins = buildTabInsights(s);
   const checks = buildQualityChecks(s), st = overallStatus(checks);
   const qs = sr?.queries ?? [], qS = 5, qE = qS + Math.max(qs.length, 1) - 1;
   const tabs: [string, string][] = [
@@ -120,6 +131,7 @@ export async function buildStudyXlsxBuffer(s: Study): Promise<ArrayBuffer> {
   const ws = wb.addWorksheet('Резюме', { properties: { tabColor: { argb: NAVY } } });
   ws.columns = [{ width: 46 }, { width: 18 }, { width: 70 }];
   title(ws, 'Резюме', 'Три блока: 1) что показала выгрузка, 2) что мы посчитали формулами (можно проверить в ячейках), 3) выводы эксперта.', 'C');
+  analysis(ws, ins.summary, 'C');
   let r = 4; section(ws.getCell(`A${r}`), '1. Что показала выгрузка'); header(ws.getRow(++r), ['Показатель', 'Значение', 'Комментарий']);
   const raw: [string, unknown, string, string?][] = [];
   if (sr) raw.push(['Запросов в выгрузке', sr.totals.queries, 'Строки «Видимость в Поиске» после очистки'], ['Суммарный спрос', sr.totals.demand ?? 'нет данных', 'Из столбца «Спрос»'], ['Уникальных страниц в выдаче', sr.totals.uniquePages, 'Из столбца «Список страниц»']);
@@ -166,6 +178,7 @@ export async function buildStudyXlsxBuffer(s: Study): Promise<ArrayBuffer> {
   const wd = wb.addWorksheet('Качество данных', { properties: { tabColor: { argb: TEAL } } });
   wd.columns = [{ width: 5 }, { width: 30 }, { width: 44 }, { width: 50 }, { width: 44 }];
   title(wd, 'Качество данных: можно ли доверять замеру', 'Перед выводами проверяем выгрузки. Отсутствующие показатели обозначаются «нет данных» и никогда не заменяются нулём.', 'E');
+  analysis(wd, ins.quality, 'E');
   header(wd.getRow(4), ['№', 'Проверка', 'Что видим в выгрузке', 'Вывод', 'Что сделать']);
   checks.forEach((c, i) => { const row = wd.getRow(5 + i); row.values = [c.num, c.check, c.observed, c.conclusion, c.action]; data(row, 5); row.getCell(2).font = { name: 'Arial', size: 10, bold: true }; row.getCell(4).font = { name: 'Arial', size: 10, bold: c.status === 'fail', color: { argb: c.status === 'fail' ? RED : c.status === 'warn' ? AMBER : GREEN } }; row.height = 34; });
   const vr = 6 + checks.length; wd.mergeCells(`A${vr}:E${vr}`);
@@ -177,6 +190,7 @@ export async function buildStudyXlsxBuffer(s: Study): Promise<ArrayBuffer> {
   const wi = wb.addWorksheet('Проблемы', { properties: { tabColor: { argb: NAVY } } });
   wi.columns = [{ width: 5 }, { width: 36 }, { width: 13 }, { width: 24 }, { width: 55 }, { width: 40 }, { width: 16 }, { width: 40 }, { width: 55 }, { width: 38 }];
   title(wi, 'Проблемы и точки роста', 'Каждая проблема помечена достоверностью: подтверждённая проблема, аналитическая аномалия или гипотеза. Гипотеза не получает приоритет выше «Среднего», критический — только у подтверждённой.', 'J');
+  analysis(wi, ins.issues, 'J');
   header(wi.getRow(4), ['№', 'Проблема', 'Приоритет', 'Достоверность', 'Описание', 'Цифры', 'Затронуто', 'Вероятная причина', 'Что сделать', 'Как проверим']);
   s.issues.forEach((i, k) => { const row = wi.getRow(5 + k); row.values = [k + 1, i.title, PRIORITY_LABELS[i.priority], CONFIDENCE_LABELS[i.confidence], i.description, i.evidence.map((e) => `${e.label}: ${e.value}`).join('\n'), `${i.affected} ${i.affectedUnit}`, i.cause, i.actions.map((a) => `• ${a}`).join('\n'), i.checkCriterion]; data(row, 10); row.getCell(2).font = { name: 'Arial', size: 10, bold: true }; row.getCell(4).font = { name: 'Arial', size: 10, bold: true, color: { argb: confColor(i) } }; });
   if (s.issues.length) { wi.autoFilter = `A4:J${4 + s.issues.length}`; }
@@ -187,6 +201,7 @@ export async function buildStudyXlsxBuffer(s: Study): Promise<ArrayBuffer> {
     const wq = wb.addWorksheet('Запросы', { properties: { tabColor: { argb: NAVY } } });
     wq.columns = [{ width: 6 }, { width: 44 }, { width: 24 }, { width: 10 }, { width: 10 }, { width: 9 }, { width: 9 }, { width: 10 }, { width: 10 }, { width: 12 }, { width: 28 }, { width: 60 }];
     title(wq, 'Запросы', 'Синие столбцы — из выгрузки «Видимость в Поиске». CTR, диапазон позиции и комментарий считаются формулами. Пустая ячейка = нет данных, а не ноль.', 'L');
+    analysis(wq, ins.queries, 'L');
     header(wq.getRow(4), ['№', 'Запрос', 'Тип запроса', 'Спрос', 'Показы', 'Клики', 'CTR', 'Позиция', 'Страниц', 'Диапазон позиции', 'Комментарий', 'Страницы в выдаче']);
     qs.forEach((q, i) => {
       const rr = qS + i, row = wq.getRow(rr);
@@ -205,6 +220,7 @@ export async function buildStudyXlsxBuffer(s: Study): Promise<ArrayBuffer> {
     const wt = wb.addWorksheet('Типы запросов', { properties: { tabColor: { argb: TEAL } } });
     wt.columns = [{ width: 36 }, { width: 12 }, { width: 12 }, { width: 12 }, { width: 12 }, { width: 14 }];
     title(wt, 'Типы запросов и позиции', 'Значения считаются формулами по вкладке «Запросы» — при правке типа запроса там сводка пересчитается.', 'F');
+    analysis(wt, ins.classes, 'F');
     header(wt.getRow(4), ['Тип запроса', 'Запросов', 'Показы', 'Клики', 'CTR', 'Доля показов']);
     const cls = sr.classes.filter((c) => c.queries > 0);
     cls.forEach((c, i) => { const rr = 5 + i, row = wt.getRow(rr); row.getCell(1).value = c.label;
@@ -227,6 +243,7 @@ export async function buildStudyXlsxBuffer(s: Study): Promise<ArrayBuffer> {
     const wp = wb.addWorksheet('Страницы', { properties: { tabColor: { argb: NAVY } } });
     wp.columns = [{ width: 30 }, { width: 10 }, { width: 10 }, { width: 10 }, { width: 10 }, { width: 10 }, { width: 3 }, { width: 62 }, { width: 22 }, { width: 10 }, { width: 10 }, { width: 9 }, { width: 9 }, { width: 9 }];
     title(wp, 'Страницы и разделы сайта', 'Показы и клики приписываются странице только по запросам, где Яндекс показал одну страницу. Группа URL — раздел адреса, а не категория Яндекса.', 'N');
+    analysis(wp, ins.pages, 'N');
     header(wp.getRow(4), ['Группа URL', 'Страниц', 'Запросов', 'Показы*', 'Клики*', 'CTR*']);
     sr.groups.forEach((g, i) => { const rr = 5 + i, row = wp.getRow(rr); row.values = [g.key, g.pages, g.queries, g.impressions, g.clicks]; row.getCell(6).value = f(`IF(D${rr}>0,E${rr}/D${rr},"")`, g.ctr ?? ''); data(row, 6); row.getCell(6).numFmt = '0.00%'; });
     const pg = wp.getRow(4); ['Страница', 'Группа URL', 'Запросов', 'Показы*', 'Клики*', 'CTR*', 'Позиция*'].forEach((h, i) => { pg.getCell(8 + i).value = h; });
@@ -241,6 +258,7 @@ export async function buildStudyXlsxBuffer(s: Study): Promise<ArrayBuffer> {
     const wc = wb.addWorksheet('Цены', { properties: { tabColor: { argb: NAVY } } });
     wc.columns = [{ width: 6 }, { width: 44 }, { width: 50 }, { width: 13 }, { width: 11 }, { width: 11 }, { width: 11 }, { width: 12 }, { width: 12 }, { width: 10 }];
     title(wc, 'Цены: товары дороже рынка', 'Синие столбцы — из «Анализа цен». Превышение = цена / верхняя граница ОК-цены − 1 (формула). Показы и клики — из «Видимости», только при точном совпадении URL.', 'J');
+    analysis(wc, ins.prices, 'J');
     header(wc.getRow(4), ['№', 'Товар', 'URL', 'offer_id', 'Цена', 'ОК-цена от', 'ОК-цена до', 'Превышение', 'Показы в поиске', 'Клики']);
     const cross = new Map((m?.cross?.matchedOverpriced ?? []).map((x) => [x.url, x]));
     pr.above.forEach((a, i) => { const rr = 5 + i, row = wc.getRow(rr), c = a.url ? cross.get(a.url) : undefined;
@@ -255,6 +273,7 @@ export async function buildStudyXlsxBuffer(s: Study): Promise<ArrayBuffer> {
     const wm = wb.addWorksheet('Рынок', { properties: { tabColor: { argb: TEAL } } });
     wm.columns = [{ width: 60 }, { width: 8 }, { width: 10 }, { width: 12 }, { width: 12 }, { width: 9 }, { width: 10 }, { width: 11 }, { width: 10 }, { width: 11 }, { width: 12 }];
     title(wm, 'Категории в сравнении с рынком', 'Синие — из «Показателей по рынку». Индекс показов = показы магазина / медиана рынка (1 = как у типичного конкурента). Разрыв позиции > 0 — магазин ниже медианы.', 'K');
+    analysis(wm, ins.market, 'K');
     header(wm.getRow(4), ['Категория', 'Уровень', 'Показы', 'Медиана показов', 'Индекс показов', 'Клики', 'CTR', 'Медиана CTR', 'Позиция', 'Медиана позиции', 'Разрыв позиции']);
     mk.categories.forEach((c, i) => { const rr = 5 + i, row = wm.getRow(rr);
       row.values = [c.name, c.level, nz(c.impressions), nz(c.mImpressions), null, nz(c.clicks), nz(c.ctr), nz(c.mCtr), nz(c.position), nz(c.mPosition), null] as any;
@@ -268,6 +287,7 @@ export async function buildStudyXlsxBuffer(s: Study): Promise<ArrayBuffer> {
   const wpl = wb.addWorksheet('План работ', { properties: { tabColor: { argb: NAVY } } });
   wpl.columns = [{ width: 5 }, { width: 40 }, { width: 13 }, { width: 20 }, { width: 44 }, { width: 55 }, { width: 36 }, { width: 36 }, { width: 12 }];
   title(wpl, 'План работ', 'Задачи созданы только из найденных проблем. Порядок — по приоритету. Колонку «Статус» можно менять: сводка ниже пересчитается.', 'I');
+  analysis(wpl, ins.plan, 'I');
   header(wpl.getRow(4), ['№', 'Задача', 'Приоритет', 'Статус', 'Зачем (проблема)', 'Что сделать', 'Ожидаемый результат', 'Как измерим', 'Срок']);
   s.tasks.forEach((t, i) => { const row = wpl.getRow(5 + i); row.values = [i + 1, t.title, PRIORITY_LABELS[t.priority], TASK_STATUS_LABELS[t.status], t.problem, t.actions.map((a) => `• ${a}`).join('\n'), t.expected, t.criterion, t.deadline]; data(row, 9); row.getCell(2).font = { name: 'Arial', size: 10, bold: true }; });
   const pE = 4 + Math.max(s.tasks.length, 1);

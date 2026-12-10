@@ -14,6 +14,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { toast } from 'sonner';
 import { getStudy, getStudyAiState, startAi, updateStudy, downloadSource, type Study } from '@/lib/productVisibility/store';
 import { exportStudyXlsx } from '@/lib/productVisibility/exportXlsx';
+import { buildTabInsights, type TabInsight } from '@/lib/productVisibility/insights';
 import { periodWarnings } from '@/lib/productVisibility/build';
 import { CONFIDENCE_LABELS, FIELD_LABELS, KIND_LABELS, PRIORITY_LABELS, TASK_STATUS_LABELS, type FieldKey, type PlanTask, type Priority, type TaskStatus } from '@/lib/productVisibility/types';
 import { QUERY_CLASS_LABELS } from '@/lib/productVisibility/metrics';
@@ -22,6 +23,17 @@ const pct = (v: number | null | undefined, d = 2) => (v === null || v === undefi
 const n0 = (v: number | null | undefined) => (v === null || v === undefined ? '—' : Math.round(v).toLocaleString('ru-RU'));
 const f1 = (v: number | null | undefined) => (v === null || v === undefined ? '—' : v.toFixed(1));
 const PRIO_VARIANT: Record<Priority, 'destructive' | 'default' | 'secondary' | 'outline'> = { critical: 'destructive', high: 'default', medium: 'secondary', low: 'outline' };
+
+function Insight({ ins, extra }: { ins?: TabInsight; extra?: TabInsight }) {
+  if (!ins) return null;
+  const items = [...ins.findings, ...(extra?.findings ?? [])];
+  return (
+    <div className="rounded border border-border bg-muted/30 p-3 text-sm space-y-1 mb-3">
+      <p className="text-xs text-muted-foreground"><span className="font-medium text-foreground">Как читать: </span>{ins.read}</p>
+      {items.length > 0 && <ul className="list-disc pl-5 space-y-0.5">{items.map((x) => <li key={x}>{x}</li>)}</ul>}
+    </div>
+  );
+}
 
 function Kpi({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return <Card className="p-3"><div className="text-xs text-muted-foreground">{label}</div><div className="text-xl font-semibold mt-1">{value}</div>{hint && <div className="text-[11px] text-muted-foreground mt-1">{hint}</div>}</Card>;
@@ -76,6 +88,7 @@ export default function ProductVisibilityStudyPage() {
 
   const m = study.metrics;
   const warnings = periodWarnings(study.sources);
+  const ins = buildTabInsights(study);
   const setTab = (t: string) => setParams((p) => { p.set('tab', t); return p; }, { replace: true });
 
   async function runAi() {
@@ -116,17 +129,17 @@ export default function ProductVisibilityStudyPage() {
             <TabsTrigger value="quality">Данные</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="overview" className="space-y-4"><Overview study={study} /></TabsContent>
-          <TabsContent value="issues" className="space-y-3"><Issues study={study} /></TabsContent>
-          <TabsContent value="plan"><Plan tasks={study.tasks} onSave={(tasks) => save.mutate({ tasks })} /></TabsContent>
+          <TabsContent value="overview" className="space-y-4"><Insight ins={ins.summary} /><Overview study={study} /></TabsContent>
+          <TabsContent value="issues" className="space-y-3"><Insight ins={ins.issues} /><Issues study={study} /></TabsContent>
+          <TabsContent value="plan"><Insight ins={ins.plan} /><Plan tasks={study.tasks} onSave={(tasks) => save.mutate({ tasks })} /></TabsContent>
           <TabsContent value="ai"><AiTab study={study} running={aiPolling} onSave={(rs) => save.mutate({ report_settings: { ...study.report_settings, ...rs } })} /></TabsContent>
-          {m?.search && <TabsContent value="queries"><Queries study={study} /></TabsContent>}
-          {m?.search && <TabsContent value="pages" className="space-y-4">
+          {m?.search && <TabsContent value="queries"><Insight ins={ins.queries} extra={ins.classes} /><Queries study={study} /></TabsContent>}
+          {m?.search && <TabsContent value="pages" className="space-y-4"><Insight ins={ins.pages} />
             <p className="text-xs text-muted-foreground">Показы и клики страницы учитываются только по запросам, где показана одна страница. «Группа URL» — раздел адреса, а не категория Яндекса.</p>
             <Table head={['Группа URL', 'Страниц', 'Показы', 'Клики', 'CTR']} rows={m.search.groups.slice(0, 30).map((g) => [g.key, g.pages, n0(g.impressions), n0(g.clicks), pct(g.ctr)])} />
             <Table head={['URL', 'Запросов', 'Показы', 'Клики', 'CTR', 'Позиция']} rows={m.search.pages.slice(0, 200).map((p) => [<UrlCell url={p.url} />, p.queries ?? 0, n0(p.impressions), n0(p.clicks), pct(p.ctr), f1(p.position)])} />
           </TabsContent>}
-          {m?.price && <TabsContent value="prices" className="space-y-4">
+          {m?.price && <TabsContent value="prices" className="space-y-4"><Insight ins={ins.prices} />
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <Kpi label="Товаров" value={n0(m.price.totals.offers)} /><Kpi label="В рынке" value={n0(m.price.totals.inMarket)} />
               <Kpi label="Выше рынка" value={n0(m.price.totals.above)} hint={`${pct(m.price.totals.aboveShare, 1)}, медианное превышение ${pct(m.price.totals.medianOverPct, 1)}`} /><Kpi label="Ниже рынка" value={n0(m.price.totals.below)} />
@@ -135,11 +148,11 @@ export default function ProductVisibilityStudyPage() {
             <h3 className="font-medium text-sm">Наибольшее превышение ОК-цены</h3>
             <Table head={['Товар', 'URL', 'Цена', 'ОК-цена', 'Превышение']} rows={m.price.above.slice(0, 100).map((a) => [a.name, <UrlCell url={a.url} />, n0(a.price), `${n0(a.from)}–${n0(a.to)}`, pct(a.overPct, 1)])} />
           </TabsContent>}
-          {m?.market && <TabsContent value="market" className="space-y-3">
+          {m?.market && <TabsContent value="market" className="space-y-3"><Insight ins={ins.market} />
             <p className="text-xs text-muted-foreground">Сравнение магазина с медианой рынка по категориям Яндекса. Индекс показов = показы магазина / медиана рынка.</p>
             <Table head={['Категория', 'Показы', 'Медиана', 'Индекс', 'CTR', 'Медиана CTR', 'Позиция', 'Медиана поз.']} rows={m.market.categories.map((c) => [c.name, n0(c.impressions), n0(c.mImpressions), c.impressionsIndex?.toFixed(2) ?? '—', pct(c.ctr), pct(c.mCtr), f1(c.position), f1(c.mPosition)])} />
           </TabsContent>}
-          <TabsContent value="quality" className="space-y-3">
+          <TabsContent value="quality" className="space-y-3"><Insight ins={ins.quality} />
             {study.sources.map((s) => (
               <Card key={s.kind} className="p-4 space-y-2 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
