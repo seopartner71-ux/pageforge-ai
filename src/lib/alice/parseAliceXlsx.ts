@@ -41,7 +41,7 @@ export interface AliceParsed {
   sourceTypes: { type: string; label: string; count: number }[];
 }
 
-const COL_ALIASES: Record<keyof Omit<AliceRow, 'citations' | 'citedDomains' | 'brandMentioned' | 'brandCited'>, string[]> = {
+const COL_ALIASES: Record<keyof Omit<AliceRow, 'citations' | 'citedDomains' | 'brandMentioned' | 'brandCited' | 'hasAnswer'>, string[]> = {
   query: ['запрос', 'query', 'keyword'],
   frequency: ['частотность', 'базовая частотность', 'frequency', 'wordstat'],
   exactFrequency: ['"!частотность"', '!частотность', 'точная частотность', 'exact'],
