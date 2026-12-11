@@ -97,8 +97,49 @@ function extractCitations(markdown: string): { idx: string; url: string }[] {
   return out;
 }
 
+/** RFC 3492 punycode label decoder: "xn--l1adceb" -> readable Cyrillic. */
+function decodePunyLabel(label: string): string {
+  if (!label.startsWith('xn--')) return label;
+  try {
+    const input = label.slice(4);
+    const base = 36, tMin = 1, tMax = 26, skew = 38, damp = 700;
+    const out: number[] = [];
+    let i = 0, n = 128, bias = 72;
+    const d = input.lastIndexOf('-');
+    for (let j = 0; j < Math.max(d, 0); j++) out.push(input.charCodeAt(j));
+    const adapt = (delta: number, num: number, first: boolean) => {
+      delta = first ? Math.floor(delta / damp) : delta >> 1;
+      delta += Math.floor(delta / num);
+      let k = 0;
+      while (delta > ((base - tMin) * tMax) >> 1) { delta = Math.floor(delta / (base - tMin)); k += base; }
+      return k + Math.floor(((base - tMin + 1) * delta) / (delta + skew));
+    };
+    for (let idx = d > 0 ? d + 1 : 0; idx < input.length;) {
+      const oldi = i;
+      for (let w = 1, k = base; ; k += base) {
+        const c = input.charCodeAt(idx++);
+        const digit = c - 48 < 10 ? c - 22 : c - 65 < 26 ? c - 65 : c - 97 < 26 ? c - 97 : base;
+        if (digit >= base) return label;
+        i += digit * w;
+        const t = k <= bias ? tMin : k >= bias + tMax ? tMax : k - bias;
+        if (digit < t) break;
+        w *= base - t;
+      }
+      bias = adapt(i - oldi, out.length + 1, oldi === 0);
+      n += Math.floor(i / (out.length + 1));
+      i %= out.length + 1;
+      out.splice(i++, 0, n);
+    }
+    return String.fromCodePoint(...out);
+  } catch { return label; }
+}
+
+export function toReadableDomain(host: string): string {
+  return host.split('.').map(decodePunyLabel).join('.');
+}
+
 function urlDomain(url: string): string {
-  try { return new URL(url).hostname.replace(/^www\./, '').toLowerCase(); }
+  try { return toReadableDomain(new URL(url).hostname.replace(/^www\./, '').toLowerCase()); }
   catch { return ''; }
 }
 
@@ -182,7 +223,7 @@ function isRealAnswer(a: string) { return a.length > 0 && a !== '-' && a !== 'â€
 
 /** Parse one or several exports (Alice XLSX + Keys.so CSV) and merge them by query. */
 export async function parseAliceFiles(files: File[], brand: string, brandDomain: string): Promise<AliceParsed> {
-  const cleanDomain = brandDomain.trim().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '').toLowerCase();
+  const cleanDomain = toReadableDomain(brandDomain.trim().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '').toLowerCase());
   const cleanBrand = (brand || '').toLowerCase();
   const merged = new Map<string, RawAliceRow>();
   const sourceFiles: AliceSourceFile[] = [];

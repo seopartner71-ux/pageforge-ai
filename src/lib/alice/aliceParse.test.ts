@@ -7,3 +7,11 @@ expect(mentionsBrand('Продукция компании Ренессанс К�
 expect(mentionsBrand('Купите на сайте ren-cosm','','ren-cosm.ru')).toBe(true);
 expect(mentionsBrand('Лучшая косметика','ренессанс косметик','ren-cosm.ru')).toBe(false);
 });
+
+import { toReadableDomain } from './parseAliceXlsx';
+test('punycode domains become readable', () => {
+  expect(toReadableDomain('xn--l1adceb.xn--p1ai')).toBe('прорм.рф');
+  expect(toReadableDomain('xn--80ak6aa92e.com')).toBe('аррӏе.com');
+  expect(toReadableDomain('xn--p1ai')).toBe('рф');
+  expect(toReadableDomain('epack.ru')).toBe('epack.ru');
+});
