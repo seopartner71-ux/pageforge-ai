@@ -95,6 +95,7 @@ export function AliceQueriesTab({
                 <TableHead className="w-[90px] text-right text-blue-400">Частотн.</TableHead>
                 <TableHead className="w-[74px] text-center text-blue-400">Бренд</TableHead>
                 <TableHead className="w-[70px] text-right text-blue-400">Цитат</TableHead>
+                <TableHead className="w-[110px] text-blue-400">Источник</TableHead>
                 <TableHead className="min-w-[180px]">Комментарий</TableHead>
                 <TableHead className="w-[44px]" />
               </TableRow>
@@ -132,6 +133,10 @@ export function AliceQueriesTab({
                   </TableCell>
                   <TableCell className="text-right tabular-nums text-xs text-blue-400">
                     {item.domainCitations}
+                  </TableCell>
+                  <TableCell className="text-xs text-blue-400">
+                    {(item.raw.origins || []).join(' + ') || '—'}
+                    {item.raw.measuredAt && <div className="text-[10px] text-muted-foreground">{item.raw.measuredAt}</div>}
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">{item.comment || '—'}</TableCell>
                   <TableCell>

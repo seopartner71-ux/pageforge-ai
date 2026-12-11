@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Upload, FileDown, FileSpreadsheet, Mic, Loader2, Sparkles, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import ReactMarkdown from 'react-markdown';
-import { parseAliceXlsx } from '@/lib/alice/parseAliceXlsx';
+import { parseAliceFiles } from '@/lib/alice/parseAliceXlsx';
 import {
   applyAiEnrichment,
   buildInitialAliceReport,
@@ -44,15 +44,16 @@ export default function AliceVisibilityPage() {
   const [viewRow, setViewRow] = useState<AliceQueryItem | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  async function handleFile(file: File) {
+  async function handleFile(files: File[]) {
+    if (!files.length) return;
     if (!domain.trim() || !brand.trim()) { toast.error('Укажите название и домен бренда'); return; }
     setLoading(true);
     try {
-      const parsed = await parseAliceXlsx(file, brand.trim(), domain.trim());
+      const parsed = await parseAliceFiles(files, brand.trim(), domain.trim());
       const initial = buildInitialAliceReport(parsed, { niche, region });
       setReport(initial);
       setActiveTab(initial.dataQuality.measurementReliable ? 'summary' : 'quality');
-      toast.success(`Загружено: ${parsed.totals.queries} запросов`);
+      toast.success(`Загружено: ${parsed.totals.queries} запросов из ${files.length} файл(ов)${parsed.mergedDuplicates ? `, объединено совпадений: ${parsed.mergedDuplicates}` : ''}`);
     } catch (e: any) {
       toast.error(e.message || 'Не удалось распарсить файл');
     } finally {
@@ -205,13 +206,14 @@ export default function AliceVisibilityPage() {
             </div>
             <div className="flex items-end">
               <input
-                type="file" accept=".xlsx,.xls" hidden ref={fileRef}
-                onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
+                type="file" accept=".xlsx,.xls,.csv" multiple hidden ref={fileRef}
+                onChange={(e) => handleFile(Array.from(e.target.files || []))}
               />
               <Button className="w-full" onClick={() => fileRef.current?.click()} disabled={loading}>
                 {loading ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Upload className="w-4 h-4 mr-1" />}
-                Загрузить XLSX
+                Загрузить файлы
               </Button>
+              <p className="sr-only">Выгрузка Алисы (XLSX) и/или Кейсо (CSV), можно сразу несколько</p>
             </div>
           </div>
           {report && (
@@ -237,7 +239,8 @@ export default function AliceVisibilityPage() {
         {!report ? (
           <Card className="p-12 text-center space-y-3">
             <Mic className="w-12 h-12 text-primary/40 mx-auto" />
-            <h2 className="text-lg font-semibold">Загрузите файл XLSX</h2>
+            <h2 className="text-lg font-semibold">Загрузите выгрузку Алисы и/или файл Кейсо</h2>
+            <p className="text-sm text-muted-foreground">Можно выбрать сразу несколько файлов (XLSX и CSV): запросы объединятся в одну таблицу.</p>
             <p className="text-sm text-muted-foreground">
               Excel-файл с выгрузкой запросов и ответов Алисы. Поддерживается формат отчёта Яндекса.
             </p>

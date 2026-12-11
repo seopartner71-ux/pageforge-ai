@@ -12,12 +12,31 @@ export interface AliceRow {
   brandMentioned: boolean;
   brandCited: boolean;
   hasAnswer: boolean;
+  /** Which uploaded files contained this query (e.g. «Кейсо», «Выгрузка Алисы») */
+  origins: string[];
+  /** Measurement date from the export, if present (Keys.so «Дата») */
+  measuredAt: string;
+}
+
+export type AliceSourceKind = 'keyso' | 'alice';
+
+export interface AliceSourceFile {
+  name: string;
+  kind: AliceSourceKind;
+  label: string;
+  rows: number;
+  answered: number;
+  dateFrom: string;
+  dateTo: string;
 }
 
 export interface AliceParsed {
   brand: string;
   domain: string;
   sourceFileName: string;
+  sourceFiles: AliceSourceFile[];
+  /** Queries present in more than one file (merged into one row) */
+  mergedDuplicates: number;
   rows: AliceRow[];
   columns: {
     hasFrequencyColumn: boolean;
@@ -41,13 +60,14 @@ export interface AliceParsed {
   sourceTypes: { type: string; label: string; count: number }[];
 }
 
-const COL_ALIASES: Record<keyof Omit<AliceRow, 'citations' | 'citedDomains' | 'brandMentioned' | 'brandCited' | 'hasAnswer'>, string[]> = {
+const COL_ALIASES: Record<keyof Omit<AliceRow, 'citations' | 'citedDomains' | 'brandMentioned' | 'brandCited' | 'hasAnswer' | 'origins'>, string[]> = {
   query: ['запрос', 'query', 'keyword'],
   frequency: ['частотность', 'базовая частотность', 'frequency', 'wordstat'],
   exactFrequency: ['"!частотность"', '!частотность', 'точная частотность', 'exact'],
   phraseFrequency: ['"[!частотность]"', '[!частотность]', 'очень точная частотность', 'phrase'],
   aiAnswer: ['ответ ии', 'ответ', 'answer', 'ai answer'],
   sources: ['источники', 'sources'],
+  measuredAt: ['дата', 'date'],
 };
 
 function findKey(row: Record<string, any>, aliases: string[]): string | undefined {
@@ -120,70 +140,122 @@ function categorize(domain: string): { type: string; label: string } {
   return { type: 'other', label: 'Сайты компаний / прочее' };
 }
 
-export async function parseAliceXlsx(file: File, brand: string, brandDomain: string): Promise<AliceParsed> {
+interface RawAliceRow {
+  query: string; frequency: number; exactFrequency: number; phraseFrequency: number;
+  answers: string[]; sources: string[]; origins: string[]; measuredAt: string;
+}
+
+/** Read XLSX/XLS or CSV (Keys.so exports CSV with «;», UTF-8 BOM, multi-line quoted answers). */
+async function readRecords(file: File): Promise<Record<string, any>[]> {
   const buf = await file.arrayBuffer();
-  const wb = XLSX.read(buf, { type: 'array' });
-  // Prefer first sheet named "Алиса" / "Alisa" / first
+  let wb: XLSX.WorkBook;
+  if (/\.(csv|txt)$/i.test(file.name)) {
+    let text = new TextDecoder('utf-8').decode(buf);
+    if (text.includes('\uFFFD')) text = new TextDecoder('windows-1251').decode(buf);
+    text = text.replace(/^\uFEFF/, '');
+    const firstLine = text.slice(0, text.indexOf('\n') > 0 ? text.indexOf('\n') : text.length);
+    const FS = (firstLine.match(/;/g) || []).length >= (firstLine.match(/,/g) || []).length ? ';' : ',';
+    wb = XLSX.read(text, { type: 'string', FS, raw: true } as any);
+  } else {
+    wb = XLSX.read(buf, { type: 'array' });
+  }
   const sheetName = wb.SheetNames.find((n) => /алис|alis/i.test(n)) || wb.SheetNames[0];
   const ws = wb.Sheets[sheetName];
-  // Skip title rows above the real header (Yandex exports often have them)
   const matrix = XLSX.utils.sheet_to_json<any[]>(ws, { header: 1, defval: '' });
   const headerIdx = Math.max(0, matrix.findIndex((r) => r.some((c: any) => /^(запрос|query|keyword)$/i.test(String(c).trim()))));
-  const raw = XLSX.utils.sheet_to_json<Record<string, any>>(ws, { defval: '', range: headerIdx });
+  return XLSX.utils.sheet_to_json<Record<string, any>>(ws, { defval: '', range: headerIdx, raw: false });
+}
 
-  const firstRow = raw[0] ?? {};
-  const hasFrequencyColumn = Boolean(findKey(firstRow, COL_ALIASES.frequency));
-  const hasAnswerColumn = Boolean(findKey(firstRow, COL_ALIASES.aiAnswer));
-  const hasSourcesColumn = Boolean(findKey(firstRow, COL_ALIASES.sources));
+function detectKind(file: File, first: Record<string, any>): AliceSourceKind {
+  if (/keys\.?so|кейсо|ai-answers/i.test(file.name) || findKey(first, COL_ALIASES.measuredAt)) return 'keyso';
+  return 'alice';
+}
 
+function normQuery(q: string) { return q.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim(); }
+
+function isRealAnswer(a: string) { return a.length > 0 && a !== '-' && a !== '—'; }
+
+/** Parse one or several exports (Alice XLSX + Keys.so CSV) and merge them by query. */
+export async function parseAliceFiles(files: File[], brand: string, brandDomain: string): Promise<AliceParsed> {
   const cleanDomain = brandDomain.trim().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '').toLowerCase();
   const cleanBrand = (brand || '').toLowerCase();
+  const merged = new Map<string, RawAliceRow>();
+  const sourceFiles: AliceSourceFile[] = [];
+  let hasFrequencyColumn = false, hasAnswerColumn = false, hasSourcesColumn = false;
+  let mergedDuplicates = 0;
 
-  const rows: AliceRow[] = raw
-    .map((r) => {
-      const qKey = findKey(r, COL_ALIASES.query);
-      const freqKey = findKey(r, COL_ALIASES.frequency);
-      const exactKey = findKey(r, COL_ALIASES.exactFrequency);
-      const phraseKey = findKey(r, COL_ALIASES.phraseFrequency);
-      const aiKey = findKey(r, COL_ALIASES.aiAnswer);
-      const srcKey = findKey(r, COL_ALIASES.sources);
-
-      const query = String(qKey ? r[qKey] : '').trim();
-      if (!query) return null;
-
-      const frequency = toNum(freqKey ? r[freqKey] : 0);
-      const exactFrequency = toNum(exactKey ? r[exactKey] : 0);
-      const phraseFrequency = toNum(phraseKey ? r[phraseKey] : 0);
-      const aiAnswer = String(aiKey ? r[aiKey] : '').trim();
-      const srcText = String(srcKey ? r[srcKey] : '');
-      const sources = srcText
-        .split(/[\n,;\s]+/)
-        .map((s) => s.trim())
-        .filter((s) => /^https?:\/\//.test(s));
-
-      const citations = extractCitations(aiAnswer);
-      const citedDomains = [...new Set([...citations.map((c) => urlDomain(c.url)), ...sources.map(urlDomain)])].filter(Boolean);
-      const hasAnswer = aiAnswer.length > 0 && aiAnswer !== '-' && aiAnswer !== '—';
-
-      // strip markdown links so URL text of competitors doesn't count as a mention
-      const plainAnswer = aiAnswer.replace(/\]\((https?:[^)]+)\)/g, ']');
-      const brandCited = citedDomains.some((d) => isBrandDomain(d, cleanDomain));
-      const brandMentioned = hasAnswer || brandCited
-        ? (brandCited || mentionsBrand(plainAnswer, cleanBrand, cleanDomain))
-        : false;
-
-      return {
-        query, frequency, exactFrequency, phraseFrequency,
-        aiAnswer, sources, citations, citedDomains,
-        brandMentioned, brandCited, hasAnswer,
-      } as AliceRow;
-    })
-    .filter((r): r is AliceRow => r !== null);
-
-  if (!rows.length) {
-    throw new Error('В файле не найдена колонка «Запрос» или таблица пуста.');
+  for (const file of files) {
+    const raw = await readRecords(file);
+    const first = raw[0] ?? {};
+    const kind = detectKind(file, first);
+    const label = kind === 'keyso' ? 'Кейсо' : 'Выгрузка Алисы';
+    hasFrequencyColumn ||= Boolean(findKey(first, COL_ALIASES.frequency));
+    hasAnswerColumn ||= Boolean(findKey(first, COL_ALIASES.aiAnswer));
+    hasSourcesColumn ||= Boolean(findKey(first, COL_ALIASES.sources));
+    const keys = {
+      q: findKey(first, COL_ALIASES.query), f: findKey(first, COL_ALIASES.frequency),
+      e: findKey(first, COL_ALIASES.exactFrequency), p: findKey(first, COL_ALIASES.phraseFrequency),
+      a: findKey(first, COL_ALIASES.aiAnswer), s: findKey(first, COL_ALIASES.sources), d: findKey(first, COL_ALIASES.measuredAt),
+    };
+    let count = 0, answered = 0; const dates: string[] = [];
+    for (const r of raw) {
+      const query = String(keys.q ? r[keys.q] : '').trim();
+      if (!query) continue;
+      count++;
+      const answer = String(keys.a ? r[keys.a] : '').trim();
+      if (isRealAnswer(answer)) answered++;
+      const date = String(keys.d ? r[keys.d] : '').trim().slice(0, 10);
+      if (date) dates.push(date);
+      const sources = String(keys.s ? r[keys.s] : '').split(/[\n,;\s]+/).map((x) => x.trim()).filter((x) => /^https?:\/\/[^/]+\.[^/]/.test(x));
+      const k = normQuery(query);
+      const prev = merged.get(k);
+      const freq = toNum(keys.f ? r[keys.f] : 0), ex = toNum(keys.e ? r[keys.e] : 0), ph = toNum(keys.p ? r[keys.p] : 0);
+      if (!prev) {
+        merged.set(k, { query, frequency: freq, exactFrequency: ex, phraseFrequency: ph,
+          answers: isRealAnswer(answer) ? [answer] : [], sources, origins: [label], measuredAt: date });
+      } else {
+        if (!prev.origins.includes(label)) { prev.origins.push(label); mergedDuplicates++; }
+        // Frequencies are the same Wordstat metric in both sources: keep the known (max) value, never sum.
+        prev.frequency = Math.max(prev.frequency, freq);
+        prev.exactFrequency = Math.max(prev.exactFrequency, ex);
+        prev.phraseFrequency = Math.max(prev.phraseFrequency, ph);
+        if (isRealAnswer(answer) && !prev.answers.includes(answer)) prev.answers.push(answer);
+        prev.sources = [...new Set([...prev.sources, ...sources])];
+        if (date && (!prev.measuredAt || date > prev.measuredAt)) prev.measuredAt = date;
+      }
+    }
+    dates.sort();
+    sourceFiles.push({ name: file.name, kind, label, rows: count, answered, dateFrom: dates[0] || '', dateTo: dates[dates.length - 1] || '' });
   }
 
+  const rows: AliceRow[] = [...merged.values()].map((m) => {
+    const aiAnswer = m.answers.join('\n\n———\n\n');
+    const citations = extractCitations(aiAnswer);
+    const citedDomains = [...new Set([...citations.map((c) => urlDomain(c.url)), ...m.sources.map(urlDomain)])].filter(Boolean);
+    const hasAnswer = m.answers.length > 0;
+    const plainAnswer = aiAnswer.replace(/\]\((https?:[^)]+)\)/g, ']');
+    const brandCited = citedDomains.some((d) => isBrandDomain(d, cleanDomain));
+    const brandMentioned = hasAnswer || brandCited ? (brandCited || mentionsBrand(plainAnswer, cleanBrand, cleanDomain)) : false;
+    return {
+      query: m.query, frequency: m.frequency, exactFrequency: m.exactFrequency, phraseFrequency: m.phraseFrequency,
+      aiAnswer, sources: m.sources, citations, citedDomains, brandMentioned, brandCited, hasAnswer,
+      origins: m.origins, measuredAt: m.measuredAt,
+    };
+  });
+
+  if (!rows.length) throw new Error('В файле не найдена колонка «Запрос» или таблица пуста.');
+  return aggregate(rows, brand, cleanDomain, files.map((f) => f.name).join(' + '), sourceFiles, mergedDuplicates,
+    { hasFrequencyColumn, hasAnswerColumn, hasSourcesColumn });
+}
+
+export async function parseAliceXlsx(file: File, brand: string, brandDomain: string): Promise<AliceParsed> {
+  return parseAliceFiles([file], brand, brandDomain);
+}
+
+function aggregate(
+  rows: AliceRow[], brand: string, cleanDomain: string, sourceFileName: string,
+  sourceFiles: AliceSourceFile[], mergedDuplicates: number, columns: AliceParsed['columns'],
+): AliceParsed {
   // Aggregations
   const totalFrequency = rows.reduce((s, r) => s + r.frequency, 0);
   const totalExact = rows.reduce((s, r) => s + r.exactFrequency, 0);
@@ -217,8 +289,8 @@ export async function parseAliceXlsx(file: File, brand: string, brandDomain: str
   const sourceTypes = [...typeCount.values()].sort((a, b) => b.count - a.count);
 
   return {
-    brand, domain: cleanDomain, sourceFileName: file.name, rows,
-    columns: { hasFrequencyColumn, hasAnswerColumn, hasSourcesColumn },
+    brand, domain: cleanDomain, sourceFileName, sourceFiles, mergedDuplicates, rows,
+    columns,
     totals: {
       queries: rows.length,
       totalFrequency,

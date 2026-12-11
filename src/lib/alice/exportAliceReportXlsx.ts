@@ -72,6 +72,14 @@ function styleTotalRow(row: ExcelJS.Row, colCount: number) {
 }
 
 /** Build workbook ArrayBuffer (also used directly in unit tests). */
+function sourcesLine(report: AliceReportModel): string {
+  const files = report.parsed.sourceFiles || [];
+  if (!files.length) return `Выгрузка «${report.sourceFileName || 'XLSX'}» от ${report.reportDate}`;
+  const parts = files.map((f) => `${f.label}: «${f.name}», ${f.rows} запр.${f.dateFrom ? `, замер ${f.dateFrom === f.dateTo ? f.dateFrom : `${f.dateFrom} – ${f.dateTo}`}` : ''}`);
+  const merged = report.parsed.mergedDuplicates ? `; совпадающих запросов объединено: ${report.parsed.mergedDuplicates}` : '';
+  return parts.join('; ') + merged;
+}
+
 export async function buildAliceReportXlsxBuffer(report: AliceReportModel): Promise<ArrayBuffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = REPORT_BRAND;
@@ -112,7 +120,7 @@ export async function buildAliceReportXlsxBuffer(report: AliceReportModel): Prom
   const passportRows: [string, string][] = [
     ['Клиент / сайт', `${report.brand} · ${report.domain}${report.niche ? ` (${report.niche})` : ''}${report.region ? ` · Регион: ${report.region}` : ''}`],
     ['Подготовил', REPORT_BRAND],
-    ['Источник данных', `Выгрузка «${report.sourceFileName || 'XLSX'}» от ${report.reportDate}`],
+    ['Источник данных', sourcesLine(report)],
     ['Что проверялось', `${report.summary.totalQueries} запросов: бренд в ответах Алисы, частотность Wordstat, цитирование домена в источниках`],
     ['Главная оговорка', mainCaveat],
     ['Что мы сделали', 'Разобрали сами запросы: кластеры, формат запроса, релевантность бизнесу, приоритет, страницы-цели и план работ. Эта часть пригодится при любом результате замера.'],
@@ -319,23 +327,23 @@ export async function buildAliceReportXlsxBuffer(report: AliceReportModel): Prom
   const wsQ = wb.addWorksheet('Запросы', { properties: { tabColor: { argb: NAVY } } });
   wsQ.columns = [
     { width: 6 }, { width: 46 }, { width: 28 }, { width: 40 }, { width: 24 },
-    { width: 16 }, { width: 13 }, { width: 17 }, { width: 17 }, { width: 17 }, { width: 46 },
+    { width: 16 }, { width: 13 }, { width: 17 }, { width: 17 }, { width: 17 }, { width: 18 }, { width: 46 },
   ];
   styleTitle(
     wsQ,
     'Запросы: разбор по кластерам и приоритетам',
     'Синие столбцы (частотность, бренд, цитирования) взяты из выгрузки. Остальное — наша классификация. Приоритет считается формулой по релевантности.',
-    'K',
+    'L',
   );
   wsQ.getRow(4).values = [
     '№', 'Запрос', 'Кластер', 'Тема / страница-цель', 'Формат запроса',
     'Релевантность бизнесу', 'Приоритет',
-    'Частотность Wordstat (из выгрузки)', 'Бренд в ответе Алисы (из выгрузки)', 'Цитирований домена (из выгрузки)',
+    'Частотность Wordstat (из выгрузки)', 'Бренд в ответе Алисы (из выгрузки)', 'Цитирований домена (из выгрузки)', 'Источник данных (дата замера)',
     'Комментарий',
   ];
-  styleHeaderRow(wsQ.getRow(4), 11);
+  styleHeaderRow(wsQ.getRow(4), 12);
   wsQ.views = [{ state: 'frozen', xSplit: 2, ySplit: 4 }];
-  wsQ.autoFilter = `A4:K${qEnd}`;
+  wsQ.autoFilter = `A4:L${qEnd}`;
 
   report.queries.forEach((q, idx) => {
     const r = qStart + idx;
@@ -353,8 +361,9 @@ export async function buildAliceReportXlsxBuffer(report: AliceReportModel): Prom
     row.getCell(8).value = q.frequency;
     row.getCell(9).value = q.brandStatus;
     row.getCell(10).value = q.domainCitations;
-    row.getCell(11).value = q.comment;
-    styleDataRow(row, 11, [8, 9, 10]);
+    row.getCell(11).value = [(q.raw.origins || []).join(' + '), q.raw.measuredAt].filter(Boolean).join(', ') || '—';
+    row.getCell(12).value = q.comment;
+    styleDataRow(row, 12, [8, 9, 10, 11]);
     row.getCell(1).alignment = { horizontal: 'center', vertical: 'top' };
     row.getCell(7).alignment = { horizontal: 'center', vertical: 'top' };
     row.getCell(8).numFmt = '#,##0';

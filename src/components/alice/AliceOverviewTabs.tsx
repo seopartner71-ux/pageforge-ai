@@ -42,7 +42,7 @@ export function AliceAboutTab({ report, onNavigateTab }: { report: AliceReportMo
         <div className="grid gap-2 text-sm border rounded-md p-3 bg-muted/20">
           <PassportRow label="Клиент / сайт" value={`${report.brand} · ${report.domain}${report.niche ? ` (${report.niche})` : ''}${report.region ? ` · Регион: ${report.region}` : ''}`} />
           <PassportRow label="Подготовил" value={report.reportBrand} />
-          <PassportRow label="Источник данных" value={`Выгрузка «${report.sourceFileName}» от ${report.reportDate}`} />
+          <PassportRow label="Источник данных" value={(report.parsed.sourceFiles || []).length ? report.parsed.sourceFiles.map((f) => `${f.label}: «${f.name}», ${f.rows} запр.${f.dateFrom ? `, замер ${f.dateFrom === f.dateTo ? f.dateFrom : `${f.dateFrom} – ${f.dateTo}`}` : ''}`).join('; ') + (report.parsed.mergedDuplicates ? `; объединено совпадений: ${report.parsed.mergedDuplicates}` : '') : `Выгрузка «${report.sourceFileName}» от ${report.reportDate}`} />
           <PassportRow label="Что проверялось" value={`${report.summary.totalQueries} запросов: бренд в ответах Алисы, частотность Wordstat, цитирование домена`} />
           <PassportRow label="Главная оговорка" value={caveat} highlight={!report.dataQuality.measurementReliable} />
           <PassportRow label="Что сделано" value="Разобраны сами запросы: кластеры, формат спроса, релевантность бизнесу, приоритет P1–P3, страницы-цели и план работ." />

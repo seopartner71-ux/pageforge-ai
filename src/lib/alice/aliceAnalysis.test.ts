@@ -13,31 +13,32 @@ function makeEmptyMeasurementParsed(): AliceParsed {
     brand: 'Доктор ОСТ',
     domain: 'dr-ost.ru',
     sourceFileName: 'dr-ost-empty.xlsx',
+    sourceFiles: [], mergedDuplicates: 0,
     columns: { hasFrequencyColumn: true, hasAnswerColumn: true, hasSourcesColumn: true },
     rows: [
       {
         query: 'лечение артроза коленного сустава',
         frequency: 0, exactFrequency: 0, phraseFrequency: 0,
         aiAnswer: '', sources: [], citations: [], citedDomains: [],
-        brandMentioned: false, brandCited: false, hasAnswer: false,
+        brandMentioned: false, brandCited: false, hasAnswer: false, origins: ['Выгрузка Алисы'], measuredAt: '',
       },
       {
         query: 'синдром запястного канала лечение уфа',
         frequency: 0, exactFrequency: 0, phraseFrequency: 0,
         aiAnswer: '', sources: [], citations: [], citedDomains: [],
-        brandMentioned: false, brandCited: false, hasAnswer: false,
+        brandMentioned: false, brandCited: false, hasAnswer: false, origins: ['Выгрузка Алисы'], measuredAt: '',
       },
       {
         query: 'синовит мкб 10',
         frequency: 0, exactFrequency: 0, phraseFrequency: 0,
         aiAnswer: '', sources: [], citations: [], citedDomains: [],
-        brandMentioned: false, brandCited: false, hasAnswer: false,
+        brandMentioned: false, brandCited: false, hasAnswer: false, origins: ['Выгрузка Алисы'], measuredAt: '',
       },
       {
         query: 'свф',
         frequency: 0, exactFrequency: 0, phraseFrequency: 0,
         aiAnswer: '', sources: [], citations: [], citedDomains: [],
-        brandMentioned: false, brandCited: false, hasAnswer: false,
+        brandMentioned: false, brandCited: false, hasAnswer: false, origins: ['Выгрузка Алисы'], measuredAt: '',
       },
     ],
     totals: {
