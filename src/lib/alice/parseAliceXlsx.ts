@@ -16,6 +16,10 @@ export interface AliceRow {
   origins: string[];
   /** Measurement date from the export, if present (Keys.so «Дата») */
   measuredAt: string;
+  /** Per-source result for the same query: lets us show unstable visibility between Alice export and Keys.so */
+  perOrigin?: { label: string; hasAnswer: boolean; brandMentioned: boolean; date: string }[];
+  /** URLs of the brand's own site cited in the answer or its sources */
+  ownUrls?: string[];
 }
 
 export type AliceSourceKind = 'keyso' | 'alice';
@@ -60,7 +64,7 @@ export interface AliceParsed {
   sourceTypes: { type: string; label: string; count: number }[];
 }
 
-const COL_ALIASES: Record<keyof Omit<AliceRow, 'citations' | 'citedDomains' | 'brandMentioned' | 'brandCited' | 'hasAnswer' | 'origins'>, string[]> = {
+const COL_ALIASES: Record<keyof Omit<AliceRow, 'citations' | 'citedDomains' | 'brandMentioned' | 'brandCited' | 'hasAnswer' | 'origins' | 'perOrigin' | 'ownUrls'>, string[]> = {
   query: ['запрос', 'query', 'keyword'],
   frequency: ['частотность', 'базовая частотность', 'frequency', 'wordstat'],
   exactFrequency: ['"!частотность"', '!частотность', 'точная частотность', 'exact'],
@@ -143,6 +147,7 @@ function categorize(domain: string): { type: string; label: string } {
 interface RawAliceRow {
   query: string; frequency: number; exactFrequency: number; phraseFrequency: number;
   answers: string[]; sources: string[]; origins: string[]; measuredAt: string;
+  perOrigin: { label: string; answer: string; sources: string[]; date: string }[];
 }
 
 /** Read XLSX/XLS or CSV (Keys.so exports CSV with «;», UTF-8 BOM, multi-line quoted answers). */
@@ -209,12 +214,14 @@ export async function parseAliceFiles(files: File[], brand: string, brandDomain:
       const sources = String(keys.s ? r[keys.s] : '').split(/[\n,;\s]+/).map((x) => x.trim()).filter((x) => /^https?:\/\/[^/]+\.[^/]/.test(x));
       const k = normQuery(query);
       const prev = merged.get(k);
+      const po = { label, answer: isRealAnswer(answer) ? answer : '', sources, date };
       const freq = toNum(keys.f ? r[keys.f] : 0), ex = toNum(keys.e ? r[keys.e] : 0), ph = toNum(keys.p ? r[keys.p] : 0);
       if (!prev) {
         merged.set(k, { query, frequency: freq, exactFrequency: ex, phraseFrequency: ph,
-          answers: isRealAnswer(answer) ? [answer] : [], sources, origins: [label], measuredAt: date });
+          answers: isRealAnswer(answer) ? [answer] : [], sources, origins: [label], measuredAt: date, perOrigin: [po] });
       } else {
         if (!prev.origins.includes(label)) { prev.origins.push(label); mergedDuplicates++; }
+        prev.perOrigin.push(po);
         // Frequencies are the same Wordstat metric in both sources: keep the known (max) value, never sum.
         prev.frequency = Math.max(prev.frequency, freq);
         prev.exactFrequency = Math.max(prev.exactFrequency, ex);
@@ -236,7 +243,20 @@ export async function parseAliceFiles(files: File[], brand: string, brandDomain:
     const plainAnswer = aiAnswer.replace(/\]\((https?:[^)]+)\)/g, ']');
     const brandCited = citedDomains.some((d) => isBrandDomain(d, cleanDomain));
     const brandMentioned = hasAnswer || brandCited ? (brandCited || mentionsBrand(plainAnswer, cleanBrand, cleanDomain)) : false;
+    const allUrls = [...citations.map((c) => c.url), ...m.sources];
+    const ownUrls = [...new Set(allUrls.filter((u) => isBrandDomain(urlDomain(u), cleanDomain)).map((u) => u.replace(/[?#].*$/, '')))];
+    // Collapse per-file results to one entry per source label (any mention in that source counts)
+    const byLabel = new Map<string, { label: string; hasAnswer: boolean; brandMentioned: boolean; date: string }>();
+    for (const o of m.perOrigin) {
+      const oCited = [...extractCitations(o.answer).map((c) => c.url), ...o.sources].some((u) => isBrandDomain(urlDomain(u), cleanDomain));
+      const oHas = o.answer.length > 0;
+      const oMent = oHas || oCited ? (oCited || mentionsBrand(o.answer.replace(/\]\((https?:[^)]+)\)/g, ']'), cleanBrand, cleanDomain)) : false;
+      const p = byLabel.get(o.label) || { label: o.label, hasAnswer: false, brandMentioned: false, date: o.date };
+      p.hasAnswer ||= oHas; p.brandMentioned ||= oMent; if (o.date > p.date) p.date = o.date;
+      byLabel.set(o.label, p);
+    }
     return {
+      perOrigin: [...byLabel.values()], ownUrls,
       query: m.query, frequency: m.frequency, exactFrequency: m.exactFrequency, phraseFrequency: m.phraseFrequency,
       aiAnswer, sources: m.sources, citations, citedDomains, brandMentioned, brandCited, hasAnswer,
       origins: m.origins, measuredAt: m.measuredAt,

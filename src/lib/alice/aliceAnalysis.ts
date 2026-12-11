@@ -286,6 +286,30 @@ export function evaluateDataQuality(
     status: regStatus,
   });
 
+  // 7. Sources and measurement dates (only when file metadata is known)
+  const files = parsed.sourceFiles || [];
+  if (files.length) {
+    const dates = files.flatMap((f) => [f.dateFrom, f.dateTo]).filter(Boolean).sort();
+    const from = dates[0], to = dates[dates.length - 1];
+    const spreadDays = from && to ? Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) : null;
+    const filesText = files.map((f) => `${f.label}: ${f.rows} запр., с ответом ${f.answered}`).join('; ');
+    const merged = parsed.mergedDuplicates || 0;
+    const status: DataQualityStatus = spreadDays !== null && spreadDays > 14 ? 'warn' : 'ok';
+    checks.push({
+      id: 'sources-dates',
+      num: 7,
+      check: 'Источники и даты замера',
+      observed: `${filesText}${merged ? `; совпадающих запросов: ${merged}` : ''}${from ? `; замер ${from === to ? from : `${from} – ${to}`}${spreadDays ? ` (${spreadDays} дн.)` : ''}` : '; даты замера в файлах нет'}`,
+      conclusion: status === 'warn'
+        ? 'Замер растянут во времени: ответы Алисы могли измениться, ранние и поздние ответы сравнимы с оговоркой'
+        : from ? 'Замер сделан в сжатые сроки, ответы сопоставимы' : 'Дата ответов неизвестна — фиксируйте дату выгрузки вручную',
+      action: status === 'warn'
+        ? 'Для повторного замера собирать все ответы за 1–7 дней'
+        : 'При повторном замере использовать те же источники и тот же интервал',
+      status,
+    });
+  }
+
   const failCount = checks.filter((c) => c.status === 'fail').length;
   const warnCount = checks.filter((c) => c.status === 'warn').length;
   const measurementReliable = answeredQueries > 0 && totalCitations > 0;

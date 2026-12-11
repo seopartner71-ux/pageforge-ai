@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import type { AliceReportModel } from './aliceAnalysis';
+import { comparableQueries, competitorsByCluster, discrepancyLabel, findDiscrepancies, ownPagesInAnswers, topicsWithoutOwnPage } from './aliceSourceInsights';
 import { REPORT_BRAND } from './aliceAnalysis';
 import { renderHBarChartPng } from '../docx/charts';
 
@@ -94,6 +95,11 @@ export async function buildAliceReportXlsxBuffer(report: AliceReportModel): Prom
   const tEnd = tStart + report.topics.length - 1;
   const tTotalRow = tEnd + 1;
   const hasSources = report.parsed.topDomains.length > 0;
+  const discrepancies = findDiscrepancies(report.queries);
+  const comparable = comparableQueries(report.queries);
+  const clusterCompetitors = competitorsByCluster(report.queries, report.domain);
+  const ownPages = ownPagesInAnswers(report.queries);
+  const uncoveredTopics = topicsWithoutOwnPage(report.queries);
   const hasMkb = report.referenceFormatLabel === 'Код МКБ-10';
 
   // =========================================================================
@@ -150,6 +156,9 @@ export async function buildAliceReportXlsxBuffer(report: AliceReportModel): Prom
     ['Темы и страницы', `${report.summary.totalQueries} запросов сводятся к ${report.summary.targetPages} страницам-целям: что создавать и какая разметка нужна`],
     ['План работ', 'Этапы, результат каждого этапа, сроки и как измерить'],
     ['Словарь', 'Расшифровка терминов простым языком'],
+    ...(discrepancies.length ? [['Расхождения', `${discrepancies.length} запросов, где бренд есть в ответе одного источника и нет в другом`] as [string, string]] : []),
+    ...(clusterCompetitors.length ? [['Конкуренты в ответах', 'Какие сайты Алиса цитирует в каждом кластере и где они нас обходят'] as [string, string]] : []),
+    ...(hasSources ? [['Наши страницы', `Страницы ${report.domain}, которые Алиса уже цитирует (${ownPages.length}), и темы без нашей страницы`] as [string, string]] : []),
     ...(hasSources ? [['Источники', `Топ цитируемых доменов (${report.parsed.topDomains.length}) и типы источников Алисы`] as [string, string]] : []),
   ];
   tabRows.forEach(([tab, desc], i) => {
@@ -286,7 +295,7 @@ export async function buildAliceReportXlsxBuffer(report: AliceReportModel): Prom
   styleTitle(
     wsDq,
     'Качество данных: проверка достоверности выгрузки',
-    'Перед тем как показывать клиенту процент видимости, проверяем, можно ли доверять замеру. Здесь шесть проверок.',
+    'Перед тем как показывать клиенту процент видимости, проверяем, можно ли доверять замеру. Здесь проверки по каждому аспекту замера.',
     'E',
   );
   wsDq.getRow(4).values = ['№', 'Проверка', 'Что видим в выгрузке', 'Вывод', 'Что сделать'];
@@ -327,23 +336,23 @@ export async function buildAliceReportXlsxBuffer(report: AliceReportModel): Prom
   const wsQ = wb.addWorksheet('Запросы', { properties: { tabColor: { argb: NAVY } } });
   wsQ.columns = [
     { width: 6 }, { width: 46 }, { width: 28 }, { width: 40 }, { width: 24 },
-    { width: 16 }, { width: 13 }, { width: 17 }, { width: 17 }, { width: 17 }, { width: 18 }, { width: 46 },
+    { width: 16 }, { width: 13 }, { width: 17 }, { width: 17 }, { width: 17 }, { width: 18 }, { width: 44 }, { width: 30 }, { width: 46 },
   ];
   styleTitle(
     wsQ,
     'Запросы: разбор по кластерам и приоритетам',
     'Синие столбцы (частотность, бренд, цитирования) взяты из выгрузки. Остальное — наша классификация. Приоритет считается формулой по релевантности.',
-    'L',
+    'N',
   );
   wsQ.getRow(4).values = [
     '№', 'Запрос', 'Кластер', 'Тема / страница-цель', 'Формат запроса',
     'Релевантность бизнесу', 'Приоритет',
     'Частотность Wordstat (из выгрузки)', 'Бренд в ответе Алисы (из выгрузки)', 'Цитирований домена (из выгрузки)', 'Источник данных (дата замера)',
-    'Комментарий',
+    'Наша страница в ответе (из выгрузки)', 'Сравнение источников', 'Комментарий',
   ];
-  styleHeaderRow(wsQ.getRow(4), 12);
+  styleHeaderRow(wsQ.getRow(4), 14);
   wsQ.views = [{ state: 'frozen', xSplit: 2, ySplit: 4 }];
-  wsQ.autoFilter = `A4:L${qEnd}`;
+  wsQ.autoFilter = `A4:N${qEnd}`;
 
   report.queries.forEach((q, idx) => {
     const r = qStart + idx;
@@ -362,8 +371,11 @@ export async function buildAliceReportXlsxBuffer(report: AliceReportModel): Prom
     row.getCell(9).value = q.brandStatus;
     row.getCell(10).value = q.domainCitations;
     row.getCell(11).value = [(q.raw.origins || []).join(' + '), q.raw.measuredAt].filter(Boolean).join(', ') || '—';
-    row.getCell(12).value = q.comment;
-    styleDataRow(row, 12, [8, 9, 10, 11]);
+    row.getCell(12).value = (q.raw.ownUrls || []).join('\n') || (q.raw.hasAnswer ? 'Нет — сайт не цитируется' : '—');
+    row.getCell(13).value = discrepancyLabel(q) || '—';
+    row.getCell(14).value = q.comment;
+    styleDataRow(row, 14, [8, 9, 10, 11, 12]);
+    if ((discrepancyLabel(q) || '').startsWith('Бренд есть')) row.getCell(13).font = { name: 'Arial', size: 10, bold: true, color: { argb: WARN_AMBER } };
     row.getCell(1).alignment = { horizontal: 'center', vertical: 'top' };
     row.getCell(7).alignment = { horizontal: 'center', vertical: 'top' };
     row.getCell(8).numFmt = '#,##0';
@@ -563,6 +575,91 @@ export async function buildAliceReportXlsxBuffer(report: AliceReportModel): Prom
     row.getCell(1).font = { name: 'Arial', size: 10, bold: true, color: { argb: NAVY } };
     row.height = 24;
   });
+
+  // =========================================================================
+  // 9a. Расхождения между источниками (only when 2+ sources answered the same query)
+  // =========================================================================
+  if (discrepancies.length) {
+    const ws = wb.addWorksheet('Расхождения', { properties: { tabColor: { argb: NAVY } } });
+    ws.columns = [{ width: 6 }, { width: 44 }, { width: 28 }, { width: 14 }, { width: 34 }, { width: 34 }];
+    styleTitle(ws, 'Расхождения между источниками замера',
+      `Один и тот же запрос проверен в нескольких источниках (сравнимых запросов: ${comparable}). В ${discrepancies.length} из них бренд есть в одном ответе и отсутствует в другом — видимость по ним нестабильна, их нужно усиливать в первую очередь.`, 'F');
+    ws.getRow(4).values = ['№', 'Запрос', 'Кластер', 'Частотность', 'Бренд упомянут (источник, дата)', 'Бренда нет (источник, дата)'];
+    styleHeaderRow(ws.getRow(4), 6);
+    ws.views = [{ state: 'frozen', ySplit: 4 }];
+    ws.autoFilter = `A4:F${4 + discrepancies.length}`;
+    discrepancies.forEach((d, i) => {
+      const row = ws.getRow(5 + i);
+      row.values = [d.index, d.query, d.cluster, d.frequency, d.withBrand.join(', '), d.withoutBrand.join(', ')];
+      styleDataRow(row, 6, [4, 5, 6]);
+      row.getCell(4).numFmt = '#,##0';
+    });
+  }
+
+  // =========================================================================
+  // 9b. Конкуренты в ответах по кластерам
+  // =========================================================================
+  if (clusterCompetitors.length) {
+    const ws = wb.addWorksheet('Конкуренты в ответах', { properties: { tabColor: { argb: TEAL } } });
+    ws.columns = [{ width: 32 }, { width: 34 }, { width: 18 }, { width: 18 }, { width: 14 }, { width: 22 }, { width: 30 }];
+    styleTitle(ws, 'Кто занимает ответы Алисы по кластерам',
+      'Для каждого кластера — до 5 сайтов, которые Алиса цитирует чаще всего (домен считается один раз на запрос). Если конкурент цитируется в большем числе запросов, чем наш сайт, он нас обходит.', 'G');
+    const total = 4 + clusterCompetitors.length;
+    ws.getRow(4).values = ['Кластер', 'Домен-источник', 'Запросов с цитатой (из выгрузки)', 'Запросов в кластере с источниками', 'Доля запросов', `Запросов с цитатой ${report.domain}`, 'Вывод'];
+    styleHeaderRow(ws.getRow(4), 7);
+    ws.views = [{ state: 'frozen', ySplit: 4 }];
+    ws.autoFilter = `A4:G${total}`;
+    clusterCompetitors.forEach((c, i) => {
+      const r = 5 + i;
+      const row = ws.getRow(r);
+      row.getCell(1).value = c.cluster;
+      row.getCell(2).value = c.domain;
+      row.getCell(3).value = c.queries;
+      row.getCell(4).value = c.clusterQueries;
+      row.getCell(5).value = { formula: `IF(D${r}=0,0,C${r}/D${r})`, result: c.share };
+      row.getCell(6).value = c.brandQueries;
+      row.getCell(7).value = { formula: `IF(C${r}>F${r},"Обходит нас",IF(C${r}=F${r},"На равных","Мы впереди"))`, result: c.queries > c.brandQueries ? 'Обходит нас' : c.queries === c.brandQueries ? 'На равных' : 'Мы впереди' };
+      styleDataRow(row, 7, [2, 3, 4, 6]);
+      row.getCell(5).numFmt = '0%';
+      if (c.queries > c.brandQueries) row.getCell(7).font = { name: 'Arial', size: 10, bold: true, color: { argb: DANGER_RED } };
+    });
+  }
+
+  // =========================================================================
+  // 9c. Наши страницы в ответах
+  // =========================================================================
+  if (hasSources) {
+    const ws = wb.addWorksheet('Наши страницы', { properties: { tabColor: { argb: TEAL } } });
+    ws.columns = [{ width: 56 }, { width: 14 }, { width: 18 }, { width: 34 }, { width: 56 }];
+    styleTitle(ws, `Какие страницы ${report.domain} Алиса уже цитирует`,
+      ownPages.length
+        ? `Алиса ссылается на ${ownPages.length} страниц сайта. Эти страницы уже работают на видимость: их нужно поддерживать в актуальном состоянии и усиливать. Ниже — темы, где Алиса отвечает, но нашей страницы в источниках нет.`
+        : 'В ответах Алисы нет ни одной ссылки на страницы сайта. Ниже — темы, под которые нужна страница, способная попасть в источники.', 'E');
+    ws.getRow(4).values = ['Страница сайта (из выгрузки)', 'Запросов', 'Суммарная частотность', 'Кластеры', 'Примеры запросов'];
+    styleHeaderRow(ws.getRow(4), 5);
+    ws.views = [{ state: 'frozen', ySplit: 4 }];
+    let r = 5;
+    if (!ownPages.length) { ws.getRow(r).getCell(1).value = 'Нет цитируемых страниц'; r++; }
+    for (const p of ownPages) {
+      const row = ws.getRow(r++);
+      row.values = [{ text: p.url, hyperlink: p.url } as any, p.queries, p.frequency, p.clusters.join(', '), p.sampleQueries.join('; ')];
+      styleDataRow(row, 5, [1]);
+      row.getCell(3).numFmt = '#,##0';
+    }
+    r++;
+    styleSectionHeading(ws.getCell(`A${r}`), 'Темы, где Алиса отвечает, но наш сайт не цитирует');
+    r++;
+    ws.getRow(r).values = ['Тема / страница-цель', 'Запросов', 'Суммарная частотность', 'Кластер', 'Что сделать'];
+    styleHeaderRow(ws.getRow(r), 5);
+    r++;
+    if (!uncoveredTopics.length) { ws.getRow(r).getCell(1).value = 'Таких тем нет'; }
+    for (const t of uncoveredTopics) {
+      const row = ws.getRow(r++);
+      row.values = [t.topic, t.queries, t.frequency, t.cluster, 'Создать или доработать страницу под тему, чтобы Алиса могла на неё сослаться'];
+      styleDataRow(row, 5, [3]);
+      row.getCell(3).numFmt = '#,##0';
+    }
+  }
 
   // =========================================================================
   // 9. Источники (only when the upload actually has cited domains)
