@@ -357,6 +357,30 @@ export async function exportCompetitorsXlsx(
   raw.getColumn(1).width = 28;
   for (let i = 2; i <= COMPETITOR_COLUMNS.length; i++) raw.getColumn(i).width = 16;
 
+  if (aiMarkdown?.trim()) {
+    const expert = wb.addWorksheet('Экспертный разбор');
+    expert.views = [{ showGridLines: false }];
+    expert.getColumn(1).width = 120;
+    expert.getCell('A1').value = 'Экспертный разбор конкурентов';
+    expert.getCell('A1').font = { name: 'Arial', size: 16, bold: true };
+    expert.getRow(1).height = 30;
+    expert.getCell('A2').value = 'Выводы по загруженной выборке. Оценки сервиса не равны подтверждённым посещениям и расходам.';
+    expert.getCell('A2').font = ARIAL_10;
+    expert.getCell('A2').alignment = { wrapText: true, vertical: 'top' };
+    expert.getRow(2).height = 30;
+    // Preserve comparison tables as readable lines rather than dropping their evidence.
+    aiMarkdown.split('\n').filter((line) => line.trim() && !/^\s*\|?\s*:?-{3,}/.test(line)).forEach((line) => {
+      const heading = /^#{1,6}\s/.test(line);
+      const text = line.replace(/^#{1,6}\s+/, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/`(.+?)`/g, '$1').replace(/^\s*[-*+]\s+/, '• ').replace(/^\||\|$/g, '').replace(/\s*\|\s*/g, ' — ').trim();
+      const row = expert.addRow([text]);
+      row.getCell(1).font = { name: 'Arial', size: heading ? 12 : 11, bold: heading };
+      row.getCell(1).alignment = { wrapText: true, vertical: 'top' };
+      row.height = Math.min(409, Math.max(heading ? 30 : 24, Math.ceil(text.length / 105) * 16 + 8));
+      if (heading) row.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ZEBRA } };
+    });
+    expert.pageSetup = { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+  }
+
   // Client-facing glossary keeps the original comparison layout unchanged.
   const glossary = wb.addWorksheet('Расшифровка метрик');
   glossary.views = [{ showGridLines: false, state: 'frozen', ySplit: 8 }];

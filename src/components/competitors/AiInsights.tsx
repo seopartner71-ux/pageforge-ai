@@ -48,7 +48,7 @@ export function AiInsights({ rows, myDomain, initialMarkdown, onMarkdown }: Prop
             AI-анализ конкурентов
           </h3>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Автоматические выводы по лидерам, слабым местам и точкам роста.
+            Экспертное резюме, сравнение с клиентом и план действий. Факты из выгрузки отдельно от гипотез и ограничений.
           </p>
         </div>
         <Button onClick={fetchInsights} disabled={loading || rows.length === 0} size="sm">
@@ -62,6 +62,9 @@ export function AiInsights({ rows, myDomain, initialMarkdown, onMarkdown }: Prop
 
       {markdown && (
         <div className="prose prose-sm dark:prose-invert max-w-none mt-4 text-sm overflow-x-auto
+          leading-relaxed [&_h2]:text-lg [&_h2]:font-semibold [&_h2]:mt-7 [&_h2]:mb-3
+          [&_h3]:text-base [&_h3]:font-semibold [&_h3]:mt-5 [&_h3]:mb-2
+          [&_p]:my-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-2 [&_hr]:my-5
           prose-table:w-full prose-table:border-collapse prose-table:my-3
           prose-th:border prose-th:border-border prose-th:bg-muted prose-th:px-3 prose-th:py-2 prose-th:text-left prose-th:font-semibold
           prose-td:border prose-td:border-border prose-td:px-3 prose-td:py-2
@@ -69,6 +72,7 @@ export function AiInsights({ rows, myDomain, initialMarkdown, onMarkdown }: Prop
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{markdown}</ReactMarkdown>
         </div>
       )}
+      {markdown && <p className="mt-3 text-xs text-muted-foreground">Для обновления старого разбора нажмите «Получить AI-анализ». Новый текст сохранится в исследовании и попадёт в Excel.</p>}
       {!markdown && !loading && (
         <div className="text-xs text-muted-foreground italic mt-4">
           Нажмите «Получить AI-анализ», чтобы увидеть выводы по загруженным данным.

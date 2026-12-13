@@ -18,3 +18,4 @@
 - TOP analysis insights use OpenRouter with a model confirmed in its live catalog; the handler authenticates callers and validates rows before paid generation, so retired models and anonymous requests cannot silently consume analysis attempts.
 - Competitor client domains persist in the study payload; UI and server share exact normalized-host matching in functions/_shared/competitor-client.ts, so missing client rows cannot become fabricated comparisons.
 - Competitor UI and Excel explanations share src/lib/competitors/metricGlossary.ts; preserve source-specific uncertainty so aggregate estimates never imply verified visits, spending, or undocumented formulas.
+- Competitor expert reports separate evidence, client interpretation, and prioritized checks; Excel preserves narrative comparison rows on a readable dedicated sheet because the legacy single-cell narrative drops Markdown tables.
