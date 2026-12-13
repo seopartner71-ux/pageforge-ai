@@ -3,6 +3,7 @@ import { Card } from '@/components/ui/card';
 import { ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
 import { CompetitorRow, COMPETITOR_COLUMNS } from '@/lib/competitors/parseCompetitorsCsv';
 import { cn } from '@/lib/utils';
+import { COMPETITOR_METRIC_GUIDE, COMPETITOR_READING_NOTES } from '@/lib/competitors/metricGlossary';
 
 interface Props { rows: CompetitorRow[] }
 
@@ -94,6 +95,22 @@ export function CompetitorTable({ rows }: Props) {
         <p className="text-xs text-muted-foreground mt-0.5">
           Зелёный - лучшее значение в столбце, красный - худшее. Клик по заголовку - сортировка.
         </p>
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer font-medium text-primary">Как читать показатели — расшифровка для клиента</summary>
+          <div className="mt-3 space-y-3">
+            <ul className="list-disc pl-5 space-y-2 text-xs text-muted-foreground">
+              {COMPETITOR_READING_NOTES.map((note) => <li key={note}>{note}</li>)}
+            </ul>
+            <dl className="grid gap-3 sm:grid-cols-2">
+              {COMPETITOR_METRIC_GUIDE.map((metric) => (
+                <div key={metric.key} className="rounded-md border border-border p-3">
+                  <dt className="font-medium">{COMPETITOR_COLUMNS.find((c) => c.key === metric.key)?.label}</dt>
+                  <dd className="mt-1 text-xs text-muted-foreground leading-relaxed">{metric.meaning} {metric.interpretation}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </details>
       </div>
       <div className="w-full">
         <table className="w-full text-[11px] border-collapse" style={{ tableLayout: 'fixed' }}>
@@ -115,7 +132,7 @@ export function CompetitorTable({ rows }: Props) {
                       'px-1.5 py-2 cursor-pointer select-none text-muted-foreground font-medium hover:text-foreground transition-colors',
                       c.key === 'domain' ? 'text-left' : 'text-right',
                     )}
-                    title={c.label}
+                    title={[c.label, COMPETITOR_METRIC_GUIDE.find((m) => m.key === c.key)?.meaning].filter(Boolean).join(': ')}
                   >
                     <span className="inline-flex items-center gap-0.5">
                       <span className="truncate">{SHORT_LABELS[c.key as string] || c.label}</span>

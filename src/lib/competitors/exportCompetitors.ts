@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { Chart, registerables } from 'chart.js';
 import { CompetitorRow, COMPETITOR_COLUMNS } from './parseCompetitorsCsv';
+import { COMPETITOR_METRIC_GUIDE, COMPETITOR_READING_NOTES } from './metricGlossary';
 
 Chart.register(...registerables);
 
@@ -121,6 +122,8 @@ export async function exportCompetitorsXlsx(
     const rowIdx = idx + 2;
     const row = ws.getRow(rowIdx);
     row.getCell(1).value = metric.label;
+    const explanation = COMPETITOR_METRIC_GUIDE.find((m) => m.key === metric.key);
+    if (explanation) row.getCell(1).note = `${explanation.meaning}\n${explanation.interpretation}`;
 
     const values = rows.map((r) => Number(r[metric.key]) || 0);
     values.forEach((v, i) => {
@@ -353,6 +356,45 @@ export async function exportCompetitorsXlsx(
 
   raw.getColumn(1).width = 28;
   for (let i = 2; i <= COMPETITOR_COLUMNS.length; i++) raw.getColumn(i).width = 16;
+
+  // Client-facing glossary keeps the original comparison layout unchanged.
+  const glossary = wb.addWorksheet('Расшифровка метрик');
+  glossary.views = [{ showGridLines: false, state: 'frozen', ySplit: 8 }];
+  glossary.columns = [{ width: 28 }, { width: 65 }, { width: 85 }];
+  glossary.mergeCells('A1:C1');
+  glossary.getCell('A1').value = 'Как читать анализ конкурентов';
+  glossary.getCell('A1').font = { name: 'Arial', size: 14, bold: true };
+  glossary.getRow(1).height = 28;
+  COMPETITOR_READING_NOTES.forEach((note, i) => {
+    const n = i + 3;
+    glossary.mergeCells(n, 1, n, 3);
+    glossary.getCell(n, 1).value = note;
+    glossary.getCell(n, 1).font = ARIAL_10;
+    glossary.getCell(n, 1).alignment = { vertical: 'top', wrapText: true };
+    glossary.getRow(n).height = 36;
+  });
+  const guideHeader = glossary.getRow(8);
+  ['Показатель', 'Что означает', 'Как трактовать клиенту'].forEach((value, i) => {
+    const cell = guideHeader.getCell(i + 1);
+    cell.value = value;
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ORANGE } };
+    cell.font = ARIAL_10_BOLD_WHITE;
+    cell.alignment = { wrapText: true, vertical: 'middle' };
+    cell.border = thinBorder;
+  });
+  guideHeader.height = 26;
+  COMPETITOR_METRIC_GUIDE.forEach((metric, i) => {
+    const line = glossary.getRow(i + 9);
+    line.values = [COMPETITOR_COLUMNS.find((c) => c.key === metric.key)?.label, metric.meaning, metric.interpretation];
+    line.height = 66;
+    line.eachCell((cell) => {
+      cell.font = ARIAL_10;
+      cell.alignment = { wrapText: true, vertical: 'top' };
+      cell.border = thinBorder;
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: i % 2 ? ZEBRA : WHITE } };
+    });
+  });
+  glossary.pageSetup = { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '8:8' };
 
   // Сохранение
   const buffer = await wb.xlsx.writeBuffer();
