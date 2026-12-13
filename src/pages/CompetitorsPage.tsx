@@ -13,6 +13,9 @@ import { Button } from '@/components/ui/button';
 import { Download, Users } from 'lucide-react';
 import { useToolHistory } from '@/hooks/useToolHistory';
 import { SaveStatusBadge } from '@/components/SaveStatusBadge';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { findClientRow, normalizeClientDomain } from '../../supabase/functions/_shared/competitor-client';
 // exceljs+chart.js (~1MB) - динамический импорт при клике
 const exportCompetitorsXlsx = (...args: Parameters<typeof import('@/lib/competitors/exportCompetitors').exportCompetitorsXlsx>) =>
   import('@/lib/competitors/exportCompetitors').then(m => m.exportCompetitorsXlsx(...args));
@@ -25,6 +28,8 @@ export default function CompetitorsPage() {
   const [fileName, setFileName] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const [aiMarkdown, setAiMarkdown] = useState<string | null>(null);
+  const [myDomain, setMyDomain] = useState('');
+  const clientRow = findClientRow(rows, myDomain);
 
   useEffect(() => {
     if (rows.length > 0) setGuideOpen(false);
@@ -37,7 +42,7 @@ export default function CompetitorsPage() {
     name: saveName,
     data: {
       file_name: fileName || '',
-      payload: { rows },
+      payload: { rows, myDomain },
       ai_markdown: aiMarkdown || '',
     },
   });
@@ -49,6 +54,7 @@ export default function CompetitorsPage() {
       if (!row) return;
       const p = (row as any).payload || {};
       setRows(p.rows || []);
+      setMyDomain(p.myDomain || '');
       setFileName((row as any).file_name || null);
       setAiMarkdown((row as any).ai_markdown || null);
     })();
@@ -108,6 +114,19 @@ export default function CompetitorsPage() {
 
         <CsvFormatGuide open={guideOpen} onOpenChange={setGuideOpen} />
 
+        <div className="rounded-lg border p-4 space-y-2">
+          <Label htmlFor="competitor-client-domain">Домен клиента</Label>
+          <Input id="competitor-client-domain" placeholder="example.ru или https://example.ru" value={myDomain}
+            onChange={(e) => { setMyDomain(e.target.value); setAiMarkdown(null); }} />
+          <p className="text-xs text-muted-foreground">
+            {!myDomain.trim() ? 'Укажите сайт клиента, чтобы получить сравнение с ним, а не только общий обзор конкурентов.'
+              : !normalizeClientDomain(myDomain) ? 'Укажите корректный домен сайта.'
+              : !rows.length ? 'После загрузки проверим наличие клиента в выгрузке.'
+              : clientRow ? `Клиент найден: ${clientRow.domain}. ИИ сравнит его показатели с конкурентами.`
+              : 'Домен клиента не найден в выгрузке. Добавьте его данные для персонального сравнения; показатели не будут придуманы.'}
+          </p>
+        </div>
+
         <CompetitorUpload
           rows={rows}
           fileName={fileName}
@@ -120,7 +139,7 @@ export default function CompetitorsPage() {
             <CompetitorMetrics rows={rows} />
             <CompetitorCharts rows={rows} />
             <CompetitorTable rows={rows} />
-            <AiInsights rows={rows} initialMarkdown={aiMarkdown} onMarkdown={setAiMarkdown} />
+            <AiInsights rows={rows} myDomain={myDomain} initialMarkdown={aiMarkdown} onMarkdown={setAiMarkdown} />
           </>
         )}
       </main>

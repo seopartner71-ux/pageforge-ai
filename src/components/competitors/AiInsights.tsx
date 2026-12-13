@@ -8,9 +8,9 @@ import { toast } from 'sonner';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
-interface Props { rows: CompetitorRow[]; initialMarkdown?: string | null; onMarkdown?: (md: string | null) => void }
+interface Props { rows: CompetitorRow[]; myDomain?: string; initialMarkdown?: string | null; onMarkdown?: (md: string | null) => void }
 
-export function AiInsights({ rows, initialMarkdown, onMarkdown }: Props) {
+export function AiInsights({ rows, myDomain, initialMarkdown, onMarkdown }: Props) {
   const [loading, setLoading] = useState(false);
   const [markdown, setMarkdown] = useState<string | null>(initialMarkdown ?? null);
 
@@ -24,7 +24,7 @@ export function AiInsights({ rows, initialMarkdown, onMarkdown }: Props) {
     setMarkdown(null);
     try {
       const { data, error } = await supabase.functions.invoke('competitors-insights', {
-        body: { competitors: rows },
+        body: { competitors: rows, myDomain: myDomain || '' },
       });
       if (error) throw error;
       if ((data as any)?.error) throw new Error((data as any).error);
