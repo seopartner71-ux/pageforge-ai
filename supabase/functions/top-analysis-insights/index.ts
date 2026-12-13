@@ -1,9 +1,17 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { z } from 'npm:zod@3.25.76';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
+const requestSchema = z.object({
+  rows: z.array(z.object({
+    query: z.string().min(1).max(2000),
+    domain: z.string().min(1).max(253),
+    url: z.string().max(8192),
+    position: z.number().finite().positive(),
+  })).min(1).max(100000),
+  region: z.string().max(500).optional().default(''),
+  myDomain: z.string().max(8192).optional().default(''),
+});
 
 interface TopRow { query: string; domain: string; url: string; position: number }
 
@@ -39,14 +47,24 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders });
 
   try {
-    const { rows = [], region = '', myDomain = '' } = (await req.json()) as { rows: TopRow[]; region?: string; myDomain?: string };
-
-    if (!Array.isArray(rows) || rows.length === 0) {
-      return new Response(JSON.stringify({ error: 'Нет данных для анализа' }), {
+    const userClient = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
+      global: { headers: { Authorization: req.headers.get('Authorization') || '' } },
+    });
+    const { data: { user }, error: authError } = await userClient.auth.getUser();
+    if (authError || !user) {
+      return new Response(JSON.stringify({ error: 'Требуется вход в аккаунт' }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const parsed = requestSchema.safeParse(await req.json());
+    if (!parsed.success) {
+      return new Response(JSON.stringify({ error: 'Некорректные данные для анализа', fields: parsed.error.flatten() }), {
         status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
+    const { rows, region, myDomain } = parsed.data;
 
     const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
     const { data: keyRow } = await sb
@@ -139,7 +157,7 @@ ${JSON.stringify(aggregators, null, 2)}
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: 'google/gemini-2.5-flash',
+        model: 'google/gemini-3.5-flash',
         messages: [{ role: 'user', content: prompt }],
         temperature: 0.4,
         max_tokens: 4000,
