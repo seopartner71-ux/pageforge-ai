@@ -148,7 +148,7 @@ Deno.serve(async (req) => {
         "X-Title": "SEO-Audit Trend Discovery",
       },
       body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
+        model: "google/gemini-3.5-flash",
         response_format: { type: "json_object" },
         temperature: 0.6,
         messages: [

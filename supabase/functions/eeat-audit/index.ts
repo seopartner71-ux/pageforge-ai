@@ -5,7 +5,7 @@ const corsHeaders = {
 };
 
 const OPENROUTER_API_KEY = Deno.env.get("OPENROUTER_API_KEY") || "";
-const MODEL = "google/gemini-2.5-flash";
+const MODEL = "google/gemini-3.5-flash";
 
 /* ───────── Helpers ───────── */
 async function fetchWithTimeout(url: string, timeoutMs = 15000): Promise<Response> {

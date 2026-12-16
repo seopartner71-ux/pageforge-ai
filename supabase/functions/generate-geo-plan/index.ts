@@ -78,7 +78,7 @@ Be specific. No fluff. Do not use bold (**).`;
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
+        model: "google/gemini-3.5-flash",
         stream: true,
         temperature: 0.6,
         max_tokens: 3000,

@@ -14,7 +14,7 @@ const SERPER_KEY_ENV = Deno.env.get("SERPER_API_KEY") ?? "";
 const DFS_LOGIN = Deno.env.get("DATAFORSEO_LOGIN") ?? "";
 const DFS_PASSWORD = Deno.env.get("DATAFORSEO_PASSWORD") ?? "";
 
-const AI_MODEL = "google/gemini-2.5-flash";
+const AI_MODEL = "google/gemini-3.5-flash";
 const AI_URL = "https://openrouter.ai/api/v1/chat/completions";
 
 // OpenRouter key resolver: env first, then system_settings.openrouter_api_key

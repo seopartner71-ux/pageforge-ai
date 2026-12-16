@@ -210,7 +210,7 @@ Deno.serve(async (req) => {
         'X-Title': 'SEO-Audit Data Copilot',
       },
       body: JSON.stringify({
-        model: 'google/gemini-2.5-flash',
+        model: 'google/gemini-3.5-flash',
         messages: [
           { role: 'system', content: SYSTEM_PROMPT + sysAddon },
           ...messages,

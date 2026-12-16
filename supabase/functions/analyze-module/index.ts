@@ -502,7 +502,7 @@ ${evidenceBlock(evidence)}
 Верни строго JSON по схеме.`;
 
     let lastErr = "";
-    for (const model of ["google/gemini-2.5-flash", "openai/gpt-4o-mini"]) {
+    for (const model of ["google/gemini-3.5-flash", "openai/gpt-4o-mini"]) {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 110_000);
       try {

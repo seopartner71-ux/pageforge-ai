@@ -77,7 +77,7 @@ ${JSON.stringify(compact, null, 2)}
         "X-Title": "SEO-Audit Intent AI",
       },
       body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
+        model: "google/gemini-3.5-flash",
         messages: [
           { role: "system", content: "Ты опытный SEO-аналитик. Отвечай кратко, структурно, по делу." },
           { role: "user", content: prompt },

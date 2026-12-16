@@ -14,10 +14,10 @@ const corsHeaders = {
 interface ModelCfg { key: string; openrouter: string; }
 
 const MODELS: ModelCfg[] = [
-  { key: "gemini_flash", openrouter: "google/gemini-2.5-flash" },
+  { key: "gemini_flash", openrouter: "google/gemini-3.5-flash" },
   { key: "chatgpt",      openrouter: "openai/gpt-4o-mini" },
   { key: "perplexity",   openrouter: "perplexity/sonar" },
-  { key: "claude",       openrouter: "anthropic/claude-3.5-haiku" },
+  { key: "claude",       openrouter: "anthropic/claude-haiku-4.5" },
   { key: "deepseek",     openrouter: "deepseek/deepseek-chat" },
   { key: "mistral",      openrouter: "mistralai/mistral-small-3.2-24b-instruct" },
   { key: "llama",        openrouter: "meta-llama/llama-3.3-70b-instruct" },

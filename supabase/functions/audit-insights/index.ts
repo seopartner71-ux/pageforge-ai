@@ -124,9 +124,9 @@ ${summary.top_issues || "Проблем не обнаружено"}
 
     let aiResp: Response;
     try {
-      aiResp = await callAI("google/gemini-2.5-flash");
+      aiResp = await callAI("google/gemini-3.5-flash");
       if (!aiResp.ok && aiResp.status !== 402 && aiResp.status !== 429) {
-        aiResp = await callAI("google/gemini-2.0-flash-001");
+        aiResp = await callAI("openai/gpt-4o-mini");
       }
     } catch (e) {
       return json({ error: "AI не ответил (таймаут). Попробуйте ещё раз." }, 504);

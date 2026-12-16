@@ -65,8 +65,8 @@ ${sample}
           messages: [{ role: "system", content: "Ты SEO-архитектор. Отвечай только валидным JSON на русском." }, { role: "user", content: prompt }],
         }),
       });
-    let resp = await callAI("google/gemini-2.5-flash");
-    if (!resp.ok && resp.status !== 402 && resp.status !== 429) resp = await callAI("google/gemini-2.0-flash-001");
+    let resp = await callAI("google/gemini-3.5-flash");
+    if (!resp.ok && resp.status !== 402 && resp.status !== 429) resp = await callAI("openai/gpt-4o-mini");
     if (resp.status === 402) return json({ error: "Закончились средства на балансе OpenRouter" }, 402);
     if (resp.status === 429) return json({ error: "Слишком много запросов к ИИ, попробуйте через минуту" }, 429);
     if (!resp.ok) return json({ error: `ИИ вернул ошибку ${resp.status}` }, 502);

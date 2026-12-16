@@ -116,7 +116,7 @@ async function proxyFetch(url: string, options: RequestInit = {}): Promise<Respo
   }
 }
 
-const AI_MODEL = "google/gemini-2.5-flash";
+const AI_MODEL = "google/gemini-3.5-flash";
 const AI_URL = "https://openrouter.ai/api/v1/chat/completions";
 
 // Resolves the OpenRouter API key. Priority:

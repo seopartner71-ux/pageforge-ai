@@ -161,7 +161,7 @@ ${dataContext}
         "X-Title": "SEO Forecast AI Insights",
       },
       body: JSON.stringify({
-        model: "anthropic/claude-sonnet-4",
+        model: "anthropic/claude-sonnet-4.6",
         max_tokens: 3500,
         messages: [
           { role: "system", content: systemPrompt },
